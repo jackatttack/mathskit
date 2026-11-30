@@ -154,8 +154,11 @@ def statement(formula, target, chips, colours):
     shown = ', '.join(given_one(chip) for chip in chips[:-1])
     last = given_one(chips[-1])
     given = '%s and %s' % (shown, last) if shown else last
+    # Display style, as the board draws it: the formula keeps its shape as it
+    # flies onto the board (stage.js arrive).
     return ('<span data-tex="%s" data-tm-formula></span><br>Find %s when %s.'
-            % (html.escape(tex_of(formula, colours), quote=True), maths(coloured(target, colours)), given))
+            % (html.escape('\\displaystyle ' + tex_of(formula, colours), quote=True),
+               maths(coloured(target, colours)), given))
 
 
 def coloured(text, colours):

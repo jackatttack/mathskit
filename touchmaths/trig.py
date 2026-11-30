@@ -53,6 +53,7 @@ RATIO_COLOUR = '#f0883e'
 FINDS = ('top', 'under', 'either')
 RATIOS = {'sin': ('S', 'O', 'H'), 'cos': ('C', 'A', 'H'), 'tan': ('T', 'O', 'A')}
 WORDS = {'sin': 'SOH', 'cos': 'CAH', 'tan': 'TOA'}
+WHERE = {'H': 'across from the right angle', 'O': 'across from {}°', 'A': 'next to {}°'}
 
 
 def question(rng, find='top'):
@@ -113,10 +114,13 @@ def question(rng, find='top'):
         'answer': values[target],
         'script': [
             {'kind': 'figure'},
+            # Only the two sides in play are named, so SOH CAH TOA is the
+            # one real choice.
             {'kind': 'name', 'names': {side_id: {'name': name, 'tone': TONES[name]}
-                                       for side_id, name in names.items()},
-             'caption': '%s is across from the right angle, %s across from %d°, %s next to it'
-                        % (tone('H'), tone('O'), degrees, tone('A'))},
+                                       for side_id, name in names.items() if name in (known, target)},
+             'caption': '%s is %s, and %s is %s'
+                        % (tone(known), WHERE[known].format(degrees),
+                           tone(target), WHERE[target].format(degrees))},
             {'kind': 'ratio', 'use': WORDS[ratio], 'sides': [known, target],
              'caption': 'We know %s and want %s: %s has both, so %s'
                         % (tone(known), tone(target), WORDS[ratio], maths(formula))},

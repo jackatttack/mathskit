@@ -101,6 +101,9 @@ class Lab:
                     '<span class="ak-pill" %s>Replay</span></div>'
                     '<div class="tm-summary">%s</div>' % (page.go('new'), page.go('again'), page.go('replay'),
                                                          self.summary()))
+        # Every draw differs (the tile skips a page it has already shown), so Replay replays.
+        self.draws = getattr(self, 'draws', 0) + 1
+        controls += '<span hidden data-tm-draw="%d"></span>' % self.draws
         page.prose(prose.heading(title, 1), stage, controls)
         self.lesson.show(page)
 

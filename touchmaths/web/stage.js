@@ -166,6 +166,73 @@
     entry.timer = setTimeout(function () { release(entry); gone(); }, ms + 30);
   }
 
+  // A copy of el lifted onto the stage, exactly over el (el stays where it is).
+  function lift(stage, el) {
+    var box = stage.getBoundingClientRect();
+    var scale = stage.offsetWidth ? box.width / stage.offsetWidth : 1;
+    var a = el.getBoundingClientRect();
+    var copy = el.cloneNode(true);
+    copy.classList.add('tm-flying');
+    copy.style.left = ((a.left - box.left) / scale) + 'px';
+    copy.style.top = ((a.top - box.top) / scale) + 'px';
+    copy.style.width = (a.width / scale) + 'px';
+    copy.style.transformOrigin = '0 0';
+    copy.style.webkitTransformOrigin = '0 0';
+    copy.style.transition = 'none';
+    stage.appendChild(copy);
+    return {copy: copy, rect: a, scale: scale};
+  }
+
+  // The lifted copy flies onto toEl and grows (or shrinks) to its height,
+  // centred on it, then goes: the real thing is waiting underneath.
+  function flyTo(lifted, toEl, ms) {
+    var copy = lifted.copy, a = lifted.rect, scale = lifted.scale;
+    function gone() { if (copy.parentNode) { copy.parentNode.removeChild(copy); } }
+    if (rushing || !toEl) { gone(); return; }
+    var b = toEl.getBoundingClientRect();
+    var grow = a.height ? b.height / a.height : 1;
+    var dx = (b.left + b.width / 2 - a.left - a.width * grow / 2) / scale;
+    var dy = (b.top - a.top) / scale;
+    void copy.offsetWidth;   // start the move from here
+    var move = 'translate(' + dx + 'px,' + dy + 'px) scale(' + grow + ')';
+    copy.style.transition = 'transform ' + ms + 'ms ease-in-out';
+    copy.style.webkitTransition = '-webkit-transform ' + ms + 'ms ease-in-out';
+    copy.style.transform = move;
+    copy.style.webkitTransform = move;
+    var entry = hold(gone);
+    entry.timer = setTimeout(function () { release(entry); gone(); }, ms + 30);
+  }
+
+  // The board's live equation once board.js has drawn it, or null after a
+  // while (cb gets it either way).
+  function waitLive(parts, cb, tries) {
+    tries = tries || 0;
+    var live = parts.tray.querySelector('.ak-live');
+    if (live && live.offsetWidth) { cb(live); return; }
+    if (tries > 40) { cb(null); return; }
+    setTimeout(function () { waitLive(parts, cb, tries + 1); }, 40);
+  }
+
+  // The board arrives: built at once but hidden (so its layout is real),
+  // the lifted piece flies onto its live equation, and the board fades in
+  // under it as it lands (stage.css .tm-arriving).
+  function arrive(parts, q, words, shape, lifted, quick, done) {
+    handoff(parts, q, words, shape);
+    if (!lifted || quick) {
+      if (lifted && lifted.copy.parentNode) { lifted.copy.parentNode.removeChild(lifted.copy); }
+      done();
+      return;
+    }
+    parts.tray.classList.add('tm-arriving');
+    waitLive(parts, function (live) {
+      // Land on the typeset equation itself, not the padded line around it.
+      flyTo(lifted, live && (live.querySelector('.katex') || live), DROP_MS);
+      later(live ? DROP_MS : 0, function () {
+        parts.tray.classList.remove('tm-arriving');
+        done();
+      }, rushing);
+    });
+  }
   function caption(parts, html) {
     parts.caption.innerHTML = html || '';
     renderTex(parts.caption);
@@ -209,6 +276,9 @@
     root.innerHTML = '';
     var parts = {};
     parts.stage = make('div', 'tm-stage', root);
+    // A question with no figure (formulas) stacks even when wide: two
+    // columns suit a big diagram beside the board, not words beside it.
+    if (used.indexOf('figure') < 0) { parts.stage.classList.add('tm-stack'); }
     parts.left = make('div', 'tm-left', parts.stage);
     parts.right = make('div', 'tm-right', parts.stage);
     parts.statement = make('div', 'tm-statement', parts.left);
@@ -405,17 +475,19 @@
 
   kinds.question = {play: function (parts, q, step, quick, done) { done(); }};
 
-  kinds.board = {play: function (parts, q, step, quick, done) { handoff(parts, q, step.caption, step.board); done(); }};
+  // The gathered line (gather) becomes the board: it flies onto the board's
+  // live equation and grows to its size (arrive).
+  kinds.board = {play: function (parts, q, step, quick, done) {
+    var line = quick ? null : parts.tray.querySelector('.tm-line');
+    arrive(parts, q, step.caption, step.board, line ? lift(parts.stage, line) : null, quick, done);
+  }};
 
-  // A tagged part of the statement (data-tm-<from>) falls into the tray,
-  // which then becomes the board.
+  // A tagged part of the statement (data-tm-<from>) flies onto the board's
+  // live equation, growing to its size, as the board fades in under it.
   kinds.drop = {play: function (parts, q, step, quick, done) {
-    var from = parts.statement.querySelector('[data-tm-' + step.from + ']');
-    if (from && !quick) {
-      var landing = make('div', 'tm-landing', parts.tray);
-      fly(parts.stage, from, make('span', '', landing), DROP_MS);
-    }
-    later(DROP_MS, function () { handoff(parts, q, step.caption, step.board); done(); }, quick || !from);
+    var from = quick ? null : parts.statement.querySelector('[data-tm-' + step.from + ']');
+    if (from && from.querySelector('.katex')) { from = from.querySelector('.katex'); }  // the maths, not its box
+    arrive(parts, q, step.caption, step.board, from ? lift(parts.stage, from) : null, quick, done);
   }};
 
   // Wait for the board to be solved (algebrakit's board fires ak-solved on

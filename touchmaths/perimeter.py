@@ -55,7 +55,8 @@ DRAW_BOX = (300, 200)            # drawing units the figure fits inside
 UNIT = 'cm'
 X_VALUES = range(2, 10)          # x is one of these
 PART_COEFFICIENTS = (0, 1, 1, 2, 3)  # how many x in one part (repeats weight the draw)
-PART_CONSTANTS = range(0, 9)     # the number added to it
+PART_CONSTANTS = range(-6, 9)    # the number added to it: negatives give 2x - 3;
+                                 # part() keeps every side sensible
 SMALLEST_PART = 2                # no part shorter than this once x is known
 LARGEST_PART = 14                # ...or longer than this
 

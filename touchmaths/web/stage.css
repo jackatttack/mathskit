@@ -113,8 +113,10 @@
                    font-size: 14px; font-weight: 600; color: var(--accent); padding: 6px 12px;
                    border-radius: 999px; background: var(--wash); position: relative; z-index: 5; }
 @media (orientation: landscape) and (min-width: 700px) {
-  .tm-stage { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-              column-gap: 36px; align-items: start; }
+  .tm-stage:not(.tm-stack) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+                             column-gap: 36px; align-items: start; }
+  .tm-stage.tm-stack .tm-statement { text-align: center; }
+  .tm-stage.tm-stack .tm-focus-toggle { margin-left: auto; margin-right: auto; }
   .tm-statement { font-size: 24px; }
   .tm-figure { max-width: none; }
   .tm-piece { font-size: 23px; }
@@ -132,3 +134,7 @@
 .tm-right.tm-focus .tm-tray { zoom: 1.6; }
 .tm-right.tm-focus .tm-caption { font-size: 24px; }
 .tm-right.tm-focus .tm-chip { font-size: 28px; }
+/* A board arriving: laid out but hidden while the question's piece flies
+   onto it, then faded in under it (stage.js arrive). */
+.tm-tray .ak-board { transition: opacity 260ms; }
+.tm-tray.tm-arriving .ak-board { opacity: 0; }
