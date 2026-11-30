@@ -1,0 +1,134 @@
+/* touchmaths stage: the question, its figure, the captions and the line
+   that becomes the board.
+   Role: present · Part of: touchmaths/stage */
+.tm-stage { position: relative; margin: 6px 0 10px; }
+.tm-statement { font-size: 19px; line-height: 1.5; margin: 4px 0 10px; }
+.tm-figure { position: relative; max-width: 600px; margin: 4px auto 6px; }
+.tm-figure svg { display: block; width: 100%; height: auto; }
+.tm-shape { fill: var(--wash); stroke: none; }
+.tm-side { stroke: var(--muted); stroke-width: 3; stroke-linecap: round;
+           transition: stroke 200ms, stroke-width 200ms; }
+.tm-side.tm-lit { stroke: var(--accent); stroke-width: 6; }
+.tm-arc { fill: none; stroke: var(--muted); stroke-width: 2.5; transition: stroke 200ms, stroke-width 200ms; }
+.tm-arc.tm-lit { stroke: var(--accent); stroke-width: 5; }
+.tm-angle-label::after { content: '\00b0'; color: var(--muted); }
+.tm-angle-label .tm-piece { font-size: 16px; }
+.tm-leader line { stroke: var(--muted); stroke-width: 1.5; }
+.tm-leader circle { fill: var(--muted); }
+.tm-leader.tm-lit line { stroke: var(--accent); stroke-width: 2.5; }
+.tm-leader.tm-lit circle { fill: var(--accent); }
+.tm-right { fill: none; stroke: var(--muted); stroke-width: 2; }
+.tm-name { position: absolute; transform: translate(-50%, -50%); font-size: 19px; font-weight: 600;
+           opacity: 0; transition: opacity 300ms; }
+.tm-name.tm-shown { opacity: 1; }
+.tm-name.tm-tone-1 { color: var(--tm-tone-1); }
+.tm-name.tm-tone-2 { color: var(--tm-tone-2); }
+.tm-name.tm-tone-3 { color: var(--tm-tone-3); }
+.tm-note { font-size: 14px; color: var(--muted); }
+.tm-pick { cursor: pointer; }
+.tm-labels { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
+.tm-label { position: absolute; white-space: nowrap; opacity: 0; transition: opacity 260ms; }
+.tm-label.tm-shown { opacity: 1; }
+.tm-piece { display: inline-block; font-size: 18px; padding: 0 1px; }
+.tm-piece[data-family="op"] { color: var(--muted); padding: 0 3px; }
+.tm-piece[data-family^="x"] { color: var(--ak-letter, var(--accent)); }
+.tm-piece[data-family=""] { color: var(--ak-number, var(--text)); }
+.tm-caption { min-height: 30px; text-align: center; font-size: 17px; color: var(--muted);
+              margin: 10px 0 4px; }
+.tm-tray { min-height: 64px; }
+.tm-hint { text-align: center; font-size: 14px; color: var(--muted); min-height: 20px;
+           opacity: 0; transition: opacity 300ms; }
+.tm-hint.tm-shown { opacity: 0.85; }
+.tm-line { text-align: center; padding: 8px 0; }
+.tm-line .tm-piece { visibility: hidden; }
+.tm-line .tm-piece.tm-landed { visibility: visible; }
+.tm-flying { position: absolute; margin: 0; pointer-events: none; z-index: 20; }
+/* Formula questions and chips */
+.tm-statement [data-tm-formula] { display: inline-block; font-size: 26px; margin: 2px 0 8px; }
+.tm-chips { display: flex; flex-wrap: wrap; justify-content: center; margin: 4px 0; min-height: 52px; }
+.tm-chip { visibility: hidden; position: relative; z-index: 10; margin: 5px; padding: 6px 14px;
+           font-size: 20px; border-radius: 12px; border: 2px solid var(--accent);
+           background: var(--card); transition: opacity 250ms; }
+.tm-chip.tm-landed { visibility: visible; }
+.tm-chip.tm-lifted { z-index: 60; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.tm-chip.tm-used { opacity: 0.2; }
+.tm-tray .tm-glow { text-shadow: 0 0 12px currentColor, 0 0 4px currentColor; }
+.tm-tray.tm-target .ak-live { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 10px; }
+.tm-landing { text-align: center; padding: 12px 0; min-height: 40px; }
+.tm-landing span { display: inline-block; }
+.ak-pill.tm-on { background: var(--accent); color: var(--card); }
+/* The lab's controls: New, Replay, the Options drawer and its summary */
+.tm-gear { cursor: pointer; }
+.tm-summary { text-align: center; font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
+.tm-options { display: none; padding: 6px 0 2px; border-top: 1px solid var(--rule); }
+.tm-options.tm-open { display: block; }
+/* The lab's Choose tab: a block per set, its levels as toggles */
+.tm-set { margin: 10px 0 14px; }
+.tm-set-head { display: flex; justify-content: space-between; align-items: center;
+               font-size: 18px; font-weight: 650; margin-bottom: 2px; }
+.tm-set-tools .ak-tool { margin-left: 6px; font-size: 14px; padding: 4px 10px; }
+.tm-set-levels { justify-content: flex-start; }
+/* Tones: the roles of sides in a worked-out length (editable colours).
+   Parts are 1 and 2, the whole is 3; equal sides share 1. */
+.tm-stage { --tm-tone-1: #2dd4bf; --tm-tone-2: #c084fc; --tm-tone-3: #facc15; }
+.tm-side.tm-tone-1, .tm-bar.tm-tone-1 { stroke: var(--tm-tone-1); }
+.tm-side.tm-tone-2, .tm-bar.tm-tone-2 { stroke: var(--tm-tone-2); }
+.tm-side.tm-tone-3, .tm-bar.tm-tone-3 { stroke: var(--tm-tone-3); }
+.tm-side.tm-tone-1, .tm-side.tm-tone-2, .tm-side.tm-tone-3 { stroke-width: 6; }
+.tm-bar { stroke-width: 9; stroke-linecap: round; opacity: 0.85; }
+.tm-caption .tm-tone-1 { color: var(--tm-tone-1); }
+.tm-caption .tm-tone-2 { color: var(--tm-tone-2); }
+.tm-caption .tm-tone-3 { color: var(--tm-tone-3); }
+.tm-label.tm-tone-1 { border-bottom: 3px solid var(--tm-tone-1); }
+.tm-label.tm-tone-2 { border-bottom: 3px solid var(--tm-tone-2); }
+.tm-label.tm-tone-3 { border-bottom: 3px solid var(--tm-tone-3); }
+/* Trig: the formula waits in the statement until SOH CAH TOA picks it */
+.tm-statement .tm-later { opacity: 0; transition: opacity 400ms; }
+.tm-statement .tm-later.tm-shown { opacity: 1; }
+.tm-ratios { display: flex; justify-content: center; padding: 10px 0; font-size: 28px; font-weight: 700;
+             letter-spacing: 1px; opacity: 0; transition: opacity 300ms; }
+.tm-ratios.tm-shown { opacity: 1; }
+.tm-ratio { margin: 0 9px; padding: 2px 8px; border-radius: 10px;
+            transition: opacity 400ms, transform 400ms, box-shadow 300ms; }
+.tm-ratio-side { color: var(--muted); transition: color 300ms; }
+.tm-ratio .tm-tone-1 { color: var(--tm-tone-1); }
+.tm-ratio .tm-tone-2 { color: var(--tm-tone-2); }
+.tm-ratio .tm-tone-3 { color: var(--tm-tone-3); }
+.tm-ratio.tm-faded { opacity: 0.22; }
+.tm-ratio.tm-chosen { transform: scale(1.2); box-shadow: 0 0 0 2px var(--accent); }
+/* Polygons: an exterior angle's carried-on side, and the diagonals splitting a shape */
+.tm-extend { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; }
+.tm-diagonal { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; opacity: 0; transition: opacity 300ms; }
+.tm-diagonal.tm-shown { opacity: 0.9; }
+/* Parallel lines: arrow marks, and the F, Z or C traced over the lines */
+.tm-chevron { fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.tm-trace { fill: none; stroke: var(--accent); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round;
+            opacity: 0.45; }
+/* Layout: the question (.tm-left: statement, figure) and the board's side
+   (.tm-right: focus toggle, caption, chips, board, hint). Stacked in a
+   narrow window; side by side, with bigger text, in a landscape window
+   700px or wider (iPad, or a phone turned sideways). Sizes below are knobs. */
+.tm-left, .tm-right { min-width: 0; }
+.tm-focus-toggle { display: block; width: fit-content; margin: 0 0 4px auto; cursor: pointer;
+                   font-size: 14px; font-weight: 600; color: var(--accent); padding: 6px 12px;
+                   border-radius: 999px; background: var(--wash); position: relative; z-index: 5; }
+@media (orientation: landscape) and (min-width: 700px) {
+  .tm-stage { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+              column-gap: 36px; align-items: start; }
+  .tm-statement { font-size: 24px; }
+  .tm-figure { max-width: none; }
+  .tm-piece { font-size: 23px; }
+  .tm-angle-label .tm-piece { font-size: 21px; }
+  .tm-name { font-size: 24px; }
+  .tm-caption { font-size: 22px; }
+  .tm-hint { font-size: 16px; }
+  .tm-chip { font-size: 26px; padding: 8px 18px; }
+  .tm-tray { zoom: 1.25; }      /* algebrakit's board reads zoom up the tree */
+}
+/* Focus board: the board's side full screen until Done. */
+.tm-right.tm-focus { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 40;
+                     overflow: auto; -webkit-overflow-scrolling: touch;
+                     background: var(--card); padding: 18px 22px 40px; }
+.tm-right.tm-focus .tm-tray { zoom: 1.6; }
+.tm-right.tm-focus .tm-caption { font-size: 24px; }
+.tm-right.tm-focus .tm-chip { font-size: 28px; }

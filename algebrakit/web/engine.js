@@ -16,7 +16,12 @@ goal: expand or factorise). Each side is a list of items:
 
     board    {left: [item], right: [item], next: the next free id,
               expression: true for one side, goal: 'expand' | 'factorise',
-              subject: a letter to make the subject, or null}
+              subject: a letter to make the subject, or null,
+              tagLetters: true when every letter is tagged data-v in TeX,
+              so a host can colour letters one by one (the shape sends
+              colours: touchmaths formula questions),
+              positive: true when every letter is a length, so a square
+              root has one answer (the shape sends positive)}
 
 A letter's power can be negative: {v: 1, a: -1} is v/a. Dividing a side
 by a letter is how a subject is freed: at = v - u becomes t = (v - u)/a,
@@ -44,6 +49,10 @@ show for a moment before the result settles (3 x x + 3 x 4).
     swap(eq)                 swap the sides
     reorder(eq, id, otherId) swap two pieces in the same place (a side or
                              one bracket): 3b + 2a -> 2a + 3b
+    substitute(eq, letter, value)  put a number in place of a letter
+                             everywhere: v = u + at, t = 5 -> v = u + 5a
+    root(eq, id)             square root both sides, for lengths (a board
+                             with positive): c\u00b2 = 25 -> c = 5
     available(eq, id)        every valid move for one item
     solved(eq), finished(eq) the answer, or the goal reached
 */
@@ -220,6 +229,13 @@ show for a moment before the result settles (3 x x + 3 x 4).
     eq.expression = !shape.right;
     eq.goal = shape.goal || null;
     eq.subject = shape.subject || null;
+    eq.tagLetters = !!shape.colours;
+    eq.positive = !!shape.positive;
+    // Named letters: a letter written as something else (S as sin 30\u00b0),
+    // {letter: {tex, text}}, with its value {letter: {n, d}}: a tap puts the
+    // value in (valueMove).
+    eq.names = shape.names || null;
+    eq.values = shape.values || null;
     eq.next = next;
     return eq;
   }
@@ -238,7 +254,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
 
   function copy(eq) {
     return {left: eq.left.map(copyItem), right: eq.right.map(copyItem), next: eq.next,
-            expression: eq.expression, goal: eq.goal, subject: eq.subject};
+            expression: eq.expression, goal: eq.goal, subject: eq.subject,
+            tagLetters: eq.tagLetters, positive: eq.positive, names: eq.names, values: eq.values};
   }
 
   // Where an item is: its side, the list it sits in (a side, a bracket's
@@ -911,6 +928,188 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return done(out, 'swap', 'swap the sides', {swapped: true});
   }
 
+  // --- Substituting ---------------------------------------------------------
+
+  // A number to a whole power as a fraction: 5^2 is 25/1, 2^-1 is 1/2.
+  function power(value, p) {
+    var n = 1, d = 1;
+    for (var i = 0; i < Math.abs(p); i++) { n *= value.n; d *= value.d; }
+    return p < 0 ? normal(d, n) : normal(n, d);
+  }
+
+  // TeX for a number as it goes in: 5, (-3), (1/2), with its power. It is
+  // tagged data-v with the letter it replaces, so a board colouring letters
+  // shows it in that letter's colour until it settles.
+  function valueTex(value, p, letter) {
+    var size = numberTex(Math.abs(value.n), value.d);
+    var body = value.n < 0 || value.d !== 1 ? '\\left(' + (value.n < 0 ? '-' : '') + size + '\\right)' : size;
+    body = '\\htmlData{v=' + letter + '}{' + body + '}';
+    return p === 1 ? body : body + '^{' + p + '}';
+  }
+
+  // The working shown for a moment as a number goes into a term: 2 x 5,
+  // 2 x t (a = 2 into at), 3^2. Magnitudes and the term's old sign: the
+  // product's sign settles with the result.
+  function substituteWorking(t, letter, value) {
+    var parts = [];
+    var rest = copyLetters(t.l);
+    var p = rest[letter];
+    delete rest[letter];
+    if (Math.abs(t.n) !== 1 || t.d !== 1) { parts.push(numberTex(Math.abs(t.n), t.d)); }
+    parts.push(valueTex(value, p, letter));
+    var letters = powersTex(topLetters({l: rest}));
+    if (letters) { parts.push(letters); }
+    return {negative: t.n < 0, tex: parts.join('\\times ')};
+  }
+
+  // Put a number in place of a letter everywhere it appears: in terms, in a
+  // bracket's factor and inside brackets. It joins each coefficient,
+  // unreduced (simplifying is the student's own step): v = u + at with
+  // t = 5 becomes v = u + 5a, shown first as a x 5. value is {n, d}.
+  //
+  // A whole number for a letter that only ever appears squared on its own
+  // (c^2, not 2c^2 or c^2d) is held: the letter is named by the number, so
+  // the board shows 7^2, worth 49 on a tap (valueMove), like sin 30. now
+  // (valueMove's tap) puts it in at once.
+  function substitute(eq, letter, value, now) {
+    if (!letter || !value || !value.d) { return fail('Substitute a number for a letter.'); }
+    var v = normal(value.n, value.d);
+    if (!now && holdsSquared(eq, letter, v)) { return hold(eq, letter, v); }
+    var out = copy(eq);
+    var touched = [], working = {};
+    function joined(m, p) {
+      var f = power(v, p);
+      var made = normal(m.n * f.n, m.d * f.d);
+      m.n = made.n;
+      m.d = made.d;
+      delete m.l[letter];
+    }
+    function walk(item) {
+      if (isGroup(item)) {
+        if (item.k.l[letter]) { joined(item.k, item.k.l[letter]); touched.push(item.id); }
+        item.terms.forEach(walk);
+        (item.under || []).forEach(walk);
+      } else if (isProduct(item)) {
+        item.factors.forEach(walk);
+      } else if (item.l[letter]) {
+        if (item.l[letter] > 0) { working[item.id] = substituteWorking(item, letter, v); }
+        joined(item, item.l[letter]);
+        touched.push(item.id);
+      }
+    }
+    out.left.forEach(walk);
+    out.right.forEach(walk);
+    if (!touched.length) { return fail('There is no ' + letter + ' here.'); }
+    if (out.subject === letter) { out.subject = null; }
+    var named = eq.names && eq.names[letter];
+    var label = (named ? named.text : letter) + ' = ' + byText(v.n, v.d);
+    if (named && named.held) {
+      var worth = power(v, named.held);
+      label = named.text + (SUPERSCRIPTS[named.held] || '^' + named.held) + ' = ' + byText(worth.n, worth.d);
+    }
+    return done(out, label, 'substitute ' + label, {substituted: touched}, working);
+  }
+
+  var SUPERSCRIPTS = {2: '\u00b2', 3: '\u00b3'};
+
+  // Does every appearance of letter sit alone and powered (c^2, -c^2), so a
+  // whole number put in can wait as 7^2? Never in brackets.
+  function holdsSquared(eq, letter, v) {
+    if (v.d !== 1 || v.n <= 0 || (eq.names && eq.names[letter])) { return false; }
+    var found = 0, alone = true;
+    function walk(item) {
+      if (isGroup(item)) {
+        if (item.k.l[letter]) { alone = false; }
+        item.terms.concat(item.under || []).forEach(walk);
+      } else if (isProduct(item)) {
+        item.factors.forEach(walk);
+      } else if (item.l[letter]) {
+        found += 1;
+        var names = letterNames(item.l).filter(function (name) { return item.l[name]; });
+        if (names.length !== 1 || item.l[letter] < 2 || Math.abs(item.n) !== 1 || item.d !== 1) { alone = false; }
+      }
+    }
+    eq.left.forEach(walk);
+    (eq.right || []).forEach(walk);
+    return found > 0 && alone;
+  }
+
+  // The letter named by its number (drawn 7, in the letter's colour), with
+  // that value for a tap.
+  function hold(eq, letter, v) {
+    var out = copy(eq);
+    var p = 0;
+    out.left.concat(out.right || []).forEach(function (item) {
+      if (isTerm(item) && item.l[letter]) { p = item.l[letter]; }
+    });
+    out.names = {};
+    out.values = {};
+    var name;
+    for (name in (eq.names || {})) { if (eq.names.hasOwnProperty(name)) { out.names[name] = eq.names[name]; } }
+    for (name in (eq.values || {})) { if (eq.values.hasOwnProperty(name)) { out.values[name] = eq.values[name]; } }
+    out.names[letter] = {tex: String(v.n), text: String(v.n), held: p};
+    out.values[letter] = {n: v.n, d: 1};
+    var label = letter + ' = ' + v.n;
+    var touched = [];
+    out.left.concat(out.right || []).forEach(function (item) { if (isTerm(item) && item.l[letter]) { touched.push(item.id); } });
+    return done(out, label, 'substitute ' + label, {substituted: touched}, {});
+  }
+
+  // The move a tap on a term makes when it holds a named letter with a
+  // value (sin 30\u00b0 -> 1/2): substitute that letter everywhere. Null when
+  // the term has none.
+  function valueMove(eq, id) {
+    var found = find(eq, id);
+    if (!found || !eq.values || !isTerm(found.term)) { return null; }
+    var letters = letterNames(found.term.l).filter(function (v) { return eq.values[v]; });
+    if (!letters.length) { return null; }
+    var value = eq.values[letters[0]];
+    return {kind: 'substitute', args: [letters[0], {n: value.n, d: value.d || 1}, true]};
+  }
+
+  // --- Square roots ----------------------------------------------------------
+
+  // The square root of n/d when both are square numbers, else null.
+  function squareRoot(n, d) {
+    if (n < 0) { return null; }
+    var a = Math.round(Math.sqrt(n)), b = Math.round(Math.sqrt(d));
+    return a * a === n && b * b === d ? {n: a, d: b} : null;
+  }
+
+  // Square root both sides, for lengths (eq.positive, so there is one
+  // answer): c\u00b2 = 25 becomes c = 5, 4c\u00b2 = 36 becomes 2c = 6. One side
+  // is a lone square in one letter with a square number in front; the
+  // other is one number, a square. Working shows the roots first.
+  // (Named rootBoth, not root: root is this file's handle on the page's
+  // window, and a function called root hid it, so boards found no engine.)
+  function rootBoth(eq, id) {
+    if (eq.expression) { return fail(NO_EQUALS); }
+    if (!eq.positive) { return fail('A square root here needs \u00b1; not on this board.'); }
+    var found = find(eq, id);
+    if (!found) { return fail('That piece is not in the equation.'); }
+    if (found.group || found.product) { return fail(INSIDE); }
+    var t = found.term, letter = isTerm(t) ? onlyLetter(t) : null;
+    if (!letter || t.l[letter] !== 2) { return fail('Only a square, like c\u00b2, can be square rooted.'); }
+    if (eq[found.side].length !== 1) { return fail('Get the square on its own first.'); }
+    var front = squareRoot(t.n, t.d);
+    if (!front) { return fail('The number in front of ' + lettersText(t) + ' is not a square.'); }
+    var theirs = eq[found.other];
+    if (theirs.length !== 1 || !isTerm(theirs[0]) || hasLetters(theirs[0])) {
+      return fail('Make the other side one number first.');
+    }
+    var other = theirs[0];
+    var back = squareRoot(other.n, other.d);
+    if (!back) { return fail(numberText(other.n, other.d) + ' is not a square number.'); }
+    var out = copy(eq);
+    var working = {};
+    working[id] = '\\sqrt{' + monoTex(t) + '}';
+    working[other.id] = '\\sqrt{' + numberTex(other.n, other.d) + '}';
+    out[found.side] = [termOf(id, {n: front.n, d: front.d, l: single(letter)})];
+    out[found.other] = [termOf(other.id, number(back.n, back.d))];
+    return done(out, '\u221a both sides', 'take the square root of both sides',
+                {rooted: [id, other.id]}, working);
+  }
+
   // --- What can be done -----------------------------------------------------
 
   // Does a term inside a bracket have a move of its own there: a like term
@@ -962,6 +1161,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       });
     }
     if (reducible(item)) { offer({kind: 'simplify', args: [id]}); }
+    if (eq.positive && isTerm(item) && !found.group && !found.product) { offer({kind: 'root', args: [id]}); }
     if (!found.group && !found.product && isTerm(item)) {
       offer({kind: 'factorise', args: [found.side]});
     }
@@ -973,7 +1173,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function play(eq, move) {
     var fns = {across: across, collect: collect, divide: divide, expand: expand, split: split,
                absorb: absorb,
-               factorise: factorise, simplify: simplify, swap: swap, reorder: reorder};
+               factorise: factorise, simplify: simplify, swap: swap, reorder: reorder,
+               substitute: substitute, root: rootBoth};
     return fns[move.kind].apply(null, [eq].concat(move.args || []));
   }
 
@@ -995,7 +1196,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
           return !holds(t, eq.subject) && !reducible(t);
         });
         if (letter === eq.subject && free) {
-          return {letter: letter, value: sideText(theirs), flipped: i === 1};
+          return {letter: letter, value: sideText(theirs), flipped: i === 1,
+                  tex: answerTex(eq, letter, theirs)};
         }
         continue;
       }
@@ -1004,10 +1206,24 @@ show for a moment before the result settles (3 x x + 3 x 4).
            !reducible(theirs[0]));
       if (numberAlone) {
         var value = theirs.length ? numberText(theirs[0].n, theirs[0].d) : '0';
-        return {letter: letter, value: value, flipped: i === 1};
+        return {letter: letter, value: value, flipped: i === 1, tex: answerTex(eq, letter, theirs)};
       }
     }
     return null;
+  }
+
+  // TeX for an answer, letter = what it equals, with the touch tags taken
+  // off (letter tags stay, so a board colouring letters colours it too).
+  function answerTex(eq, letter, items) {
+    tagging = !!eq.tagLetters;
+    naming = eq.names || null;
+    try {
+      var body = items.length ? sideTex(items, 'right', {working: {}, subject: null}) : '0';
+      return (letterTex(letter) + ' = ' + body).replace(/\\htmlData\{(?!v=)[^}]*\}/g, '');
+    } finally {
+      tagging = false;
+      naming = null;
+    }
   }
 
   // For an expression: the words for its goal once reached, else null.
@@ -1050,10 +1266,22 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return d === 1 ? String(size) : '\\frac{' + size + '}{' + d + '}';
   }
 
+  // While tex() draws a board with tagLetters, every letter is wrapped in
+  // data-v so the board can colour letters one by one.
+  var tagging = false;
+
+  // ...and a named letter is drawn as its name (S as \\sin 30^{\\circ}).
+  var naming = null;
+
+  function letterTex(v) {
+    var shown = naming && naming[v] ? '{' + naming[v].tex + '}' : v;
+    return tagging ? '\\htmlData{v=' + v + '}{' + shown + '}' : shown;
+  }
+
   // Letters (a map of positive powers) as TeX: ab, x^{2}y.
   function powersTex(l) {
     return letterNames(l).map(function (v) {
-      return l[v] === 1 ? v : v + '^{' + l[v] + '}';
+      return l[v] === 1 ? letterTex(v) : letterTex(v) + '^{' + l[v] + '}';
     }).join('');
   }
 
@@ -1098,7 +1326,11 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function termTex(t, index, ctx) {
     var sign = signTex(t.n < 0, index);
     if (ctx.working[t.id]) {
-      return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + sign + ctx.working[t.id] + '}';
+      // Working is TeX, or {negative, tex} when the sign shown is the old
+      // one (a number going in can change the sign: 2 x (-3)).
+      var shown = ctx.working[t.id];
+      var body = typeof shown === 'string' ? sign + shown : signTex(shown.negative, index) + shown.tex;
+      return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + body + '}';
     }
     if (!hasLetters(t)) {
       return '\\htmlData{t=' + t.id + ', f=n}{' + sign + numberTex(Math.abs(t.n), t.d) + '}';
@@ -1199,9 +1431,16 @@ show for a moment before the result settles (3 x x + 3 x 4).
 
   function tex(eq, working) {
     var ctx = {working: working || {}, subject: eq.subject};
-    if (eq.expression) { return sideTex(eq.left, 'left', ctx); }
-    return sideTex(eq.left, 'left', ctx) + '\\htmlData{eq=1}{\\;=\\;}' +
-           sideTex(eq.right, 'right', ctx);
+    tagging = !!eq.tagLetters;
+    naming = eq.names || null;
+    try {
+      if (eq.expression) { return sideTex(eq.left, 'left', ctx); }
+      return sideTex(eq.left, 'left', ctx) + '\\htmlData{eq=1}{\\;=\\;}' +
+             sideTex(eq.right, 'right', ctx);
+    } finally {
+      tagging = false;
+      naming = null;
+    }
   }
 
   // Plain TeX for the written trail: no touch data.
@@ -1234,7 +1473,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     isGroup: isGroup, isProduct: isProduct, isTerm: isTerm,
     like: like, family: family, degree: degree, hasLetters: hasLetters,
     across: across, collect: collect, divide: divide, expand: expand, split: split, absorb: absorb,
-    factorise: factorise, simplify: simplify, swap: swap, reorder: reorder,
+    factorise: factorise, simplify: simplify, swap: swap, reorder: reorder, substitute: substitute, root: rootBoth, valueMove: valueMove,
     available: available, play: play, solved: solved, finished: finished, insideMoves: insideMoves,
     tex: tex, plainTex: plainTex, bodyText: bodyText, cancelSteps: cancelSteps
   };

@@ -14,13 +14,16 @@ make any letter the subject.
 A question bank draws on the MathsGen question engine for anything a lesson
 does not cover yet.
 
+Touch maths plays a question onto a board a step at a time: the shape is
+drawn, the facts are named, the pieces gather into an equation, and then you
+solve it by touch. Perimeters, angles, parallel lines, polygons,
+Pythagoras, trigonometry and formulas. On an iPad (or a phone turned
+sideways) the question sits on the left and the board on the right.
+
 ## Install
 
-Maths runs inside Toolbox. Install Toolbox first:
-[github.com/jackatttack/editorkit](https://github.com/jackatttack/editorkit).
-
-Then make a new script in Pythonista (in Documents, not in iCloud), paste
-this in and run it:
+Make a new script in Pythonista (in Documents, not in iCloud), paste this
+in and run it:
 
 ```python
 import urllib.request
@@ -29,15 +32,21 @@ code = urllib.request.urlopen(URL, timeout=60).read().decode('utf-8')
 exec(compile(code, 'install.py', 'exec'), {'__name__': '__main__', '__file__': __file__})
 ```
 
-It installs into `Documents/Mathskit` and adds a Maths card to Toolbox. Run
-the same script again any time to update: the previous install is kept as a
-dated backup.
+Maths runs inside Toolbox
+([github.com/jackatttack/editorkit](https://github.com/jackatttack/editorkit)),
+so the installer installs Toolbox first, or updates it if you have it. Then
+it installs into `Documents/Mathskit` and adds Maths and Touch maths cards
+to Toolbox. Run the same script again any time to update both: the previous
+install is kept as a dated backup.
 
 ## What is inside
 
 - `maths_tool.py`: the Maths window (Lessons, Lesson, Facts, Bank). Run it by
   hand, or open Maths from Toolbox.
 - `mathskit/`: lessons, worked steps, graphs, flashcards and the pages.
+- `touchmaths_tool.py`: the Touch maths window (Lesson, and Choose to pick
+  which question sets and levels it draws from).
+- `touchmaths/`: the question sets, and the stage that plays them onto a board.
 - `algebrakit/`: the touch algebra boards. The move engine is JavaScript
   (`algebrakit/web/engine.js`) and runs in the page.
 - `mathsgen/`: the MathsGen question engine the bank draws from.

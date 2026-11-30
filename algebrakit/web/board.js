@@ -32,6 +32,19 @@ Touch grammar (waves 1 and 2):
       pair onto the other   (x + 2)(x + 3) -> x(x + 3) + 2(x + 3)
     tap a pair, expand      all four products at once: x x x + x x 3 + ...
 
+Carrying: a term being dragged sucks up every like term it passes close
+to (same side, or the same bracket): each fades, flies into the piece in
+the finger and the piece grows (x, 2x, 3x). Letting go makes them all one
+collect on the tape. The line itself is not redrawn mid-drag (a removed
+element stops the touch reaching the page), so only the piece in the
+finger changes until it is let go.
+
+The working (the tape above the line) can be hidden and shown with its
+tool. Tapping a line of it takes the board back to that step, the pieces
+flying back to where they were; the steps after it stay below the line,
+dimmed, and tapping one goes forward to it. Undo steps back the same way.
+A new move from an earlier step drops the dimmed ones.
+
 An expression board (no =) has a goal, expand or factorise, and says so
 when it is reached.
 
@@ -55,6 +68,12 @@ never a Python frame loop.
   var EXPAND_STEP_MS = 1100;    // how long 3 x x + 3 x 4 shows before 3x + 12
   var SMALLEST = 0.55;          // a long line shrinks to fit, but no smaller than this
   var HOME_MARGIN = 6;          // px round a piece's own spot: let go there and nothing happens
+  var CARRY_REACH = 30;         // px: a dragged term this close to a like term sucks it up
+  var POWER_CORNER = 0.45;      // a touch in this share of a square's top right grabs its power
+  var POWER_RISE = 0.6;         // a square dragged up this steeply (rise over run) pulls its power
+  var POWER_PULL = 26;          // px the power must travel off its term before letting go roots
+  var BOTTOM_ZONE = 0.55;       // a touch below this share of a fraction's height grabs its bottom
+  var BOTTOM_FALL = 0.6;        // a fraction dragged down this steeply (fall over run) pulls its bottom
   var DEBUG_TOUCH = false;      // true: a red dot where the board measures the finger, and its offset
 
   // Colours for families of like terms (editable). x and x squared keep
@@ -128,6 +147,10 @@ never a Python frame loop.
 
   function Board(el, shape) {
     this.el = el;
+    // Colours for letters one by one, when the host sends them (touchmaths
+    // formula questions): each letter keeps its question colour here.
+    this.letterColours = shape.colours || null;
+    if (this.letterColours) { el.classList.add('ak-lettered'); }
     this.start = E.make(shape);
     this.restart();
     this.build();
@@ -141,6 +164,17 @@ never a Python frame loop.
   };
 
   Board.prototype.paint = function (root) {
+    // Letter colours from the host: paint each letter (and a number going
+    // in for it, which carries its letter while the working shows); terms
+    // stay uncoloured and numbers keep the number colour.
+    if (this.letterColours) {
+      var tagged = root.querySelectorAll('[data-v]');
+      for (var j = 0; j < tagged.length; j++) {
+        var own = this.letterColours[tagged[j].getAttribute('data-v')];
+        if (own) { tagged[j].style.color = own; }
+      }
+      return;
+    }
     var colours = this.colours || (this.colours = {});
     var used = Object.keys(colours).length;
     var els = root.querySelectorAll('[data-f]');
@@ -164,21 +198,25 @@ never a Python frame loop.
 
   Board.prototype.keep = function () {
     if (!document.body.contains(this.el)) { return null; }   // replaced: nothing to keep
-    return {eq: this.eq, history: this.history, colours: this.colours || {}};
+    return {eq: this.eq, history: this.history, ahead: this.ahead, colours: this.colours || {},
+            tapeHidden: !!this.tapeHidden};
   };
 
   Board.prototype.restore = function (kept) {
     if (!kept || !kept.eq) { return; }
     this.eq = kept.eq;
     this.history = kept.history || [];
+    this.ahead = kept.ahead || [];
     this.colours = kept.colours || {};
     this.selected = null;
+    this.showTape(!kept.tapeHidden);
     this.draw(null);
   };
 
   Board.prototype.restart = function () {
     this.eq = E.copy(this.start);
     this.history = [];          // [{eq, label}] the lines before this one
+    this.ahead = [];            // [{label, eq}] steps after this one, after going back
     this.selected = null;
   };
 
@@ -188,12 +226,16 @@ never a Python frame loop.
     this.el.innerHTML =
       '<div class="ak-trail"></div>' +
       '<div class="ak-stage"><div class="ak-live"></div><div class="ak-ghosts"></div></div>' +
+      '<div class="ak-ahead"></div>' +
       '<div class="ak-note"></div>' +
       '<div class="ak-pills"></div>' +
       '<div class="ak-tools">' +
       '<span class="ak-tool" data-ak-tool="undo">Undo</span>' +
-      '<span class="ak-tool" data-ak-tool="restart">Restart</span></div>';
+      '<span class="ak-tool" data-ak-tool="restart">Restart</span>' +
+      '<span class="ak-tool" data-ak-tool="tape">Hide working</span></div>';
     this.trail = this.el.querySelector('.ak-trail');
+    this.aheadBox = this.el.querySelector('.ak-ahead');
+    this.tapeTool = this.el.querySelector('[data-ak-tool="tape"]');
     this.stage = this.el.querySelector('.ak-stage');
     this.live = this.el.querySelector('.ak-live');
     this.ghosts = this.el.querySelector('.ak-ghosts');
@@ -215,17 +257,45 @@ never a Python frame loop.
     if (finished) { this.say(finished, true); }
     if (answer && !answer.flipped) {
       this.say('Solved: ' + answer.letter + ' = ' + answer.value.replace('-', '\u2212'), true);
+      this.sayAnswer(answer);
+      // Tell the page (a touchmaths stage waits on this to go on).
+      if (window.CustomEvent) {
+        this.el.dispatchEvent(new CustomEvent('ak-solved', {bubbles: true,
+          detail: {letter: answer.letter, value: answer.value}}));
+      }
     } else if (answer) {
       this.say('Tap = to swap the sides and finish.', true);
     }
     if (result) { this.animate(before, result.effects || {}, factorsBefore); }
   };
 
+  // The solved message drawn as maths (KaTeX), coloured like the board:
+  // t = (v - u)/a reads as a fraction, not slashes. The plain words stay
+  // as the fallback when the answer has no TeX.
+  Board.prototype.sayAnswer = function (answer) {
+    if (!answer.tex || !window.katex) { return; }
+    var holder = document.createElement('span');
+    try {
+      window.katex.render('\\text{Solved: }' + answer.tex, holder,
+                          {throwOnError: false, trust: true, strict: false});
+    } catch (error) {
+      return;
+    }
+    this.paint(holder);
+    this.note.innerHTML = '';
+    this.note.appendChild(holder);
+  };
+
+  // The tape: each earlier line with the move that followed it (tap one to
+  // go back to it), and below the live line the steps after this one when
+  // the board has gone back (dimmed; tap one to go forward to it).
   Board.prototype.drawTrail = function () {
     var html = '';
     for (var i = 0; i < this.history.length; i++) {
+      // Only the small pill goes back (the line itself is easy to hit by accident).
       html += '<div class="ak-line"><span class="ak-line-tex" data-ak-line="' + i + '"></span>' +
-              '<span class="ak-line-op">' + this.history[i].label + '</span></div>';
+              '<span class="ak-line-op">' + this.history[i].label + '</span>' +
+              '<span class="ak-line-go" data-ak-step="' + i + '">\u21ba</span></div>';
     }
     this.trail.innerHTML = html;
     var spans = this.trail.querySelectorAll('[data-ak-line]');
@@ -233,6 +303,55 @@ never a Python frame loop.
       window.katex.render(E.plainTex(this.history[j].eq), spans[j],
                           {displayMode: false, trust: true, strict: false, throwOnError: false});
     }
+    var later = '';
+    for (var a = 0; a < this.ahead.length; a++) {
+      later += '<div class="ak-line ak-line-ahead">' +
+               '<span class="ak-line-op">' + this.ahead[a].label + '</span>' +
+               '<span class="ak-line-tex" data-ak-ahead="' + a + '"></span>' +
+               '<span class="ak-line-go" data-ak-forward="' + a + '">\u21bb</span></div>';
+    }
+    this.aheadBox.innerHTML = later;
+    var next = this.aheadBox.querySelectorAll('[data-ak-ahead]');
+    for (var b = 0; b < next.length; b++) {
+      window.katex.render(E.plainTex(this.ahead[b].eq), next[b],
+                          {displayMode: false, trust: true, strict: false, throwOnError: false});
+    }
+  };
+
+  // Hide or show the tape (the working above and the steps below).
+  Board.prototype.showTape = function (on) {
+    this.tapeHidden = !on;
+    this.el.classList.toggle('ak-tape-hidden', !on);
+    if (this.tapeTool) { this.tapeTool.textContent = on ? 'Hide working' : 'Show working'; }
+  };
+
+  // Go back to line index of the tape: the steps from there on wait, dimmed,
+  // to be gone forward to. Pieces fly back (they keep their ids).
+  Board.prototype.backTo = function (index) {
+    if (this.busy || index < 0 || index >= this.history.length) { return; }
+    var steps = this.history.slice(index);
+    var waiting = [];
+    for (var i = 0; i < steps.length; i++) {
+      waiting.push({label: steps[i].label, eq: i + 1 < steps.length ? steps[i + 1].eq : this.eq});
+    }
+    this.ahead = waiting.concat(this.ahead);
+    this.eq = this.history[index].eq;
+    this.history = this.history.slice(0, index);
+    this.selected = null;
+    this.hush();
+    this.draw({effects: {}});
+  };
+
+  // Go forward to dimmed step index, replaying the steps up to it.
+  Board.prototype.forwardTo = function (index) {
+    if (this.busy || index < 0 || index >= this.ahead.length) { return; }
+    for (var i = 0; i <= index; i++) {
+      this.history.push({eq: this.eq, label: this.ahead[0].label});
+      this.eq = this.ahead.shift().eq;
+    }
+    this.selected = null;
+    this.hush();
+    this.draw({effects: {}});
   };
 
   Board.prototype.drawPills = function () {
@@ -274,7 +393,11 @@ never a Python frame loop.
   Board.prototype.play = function (move) {
     if (this.busy) { return false; }
     if (move.kind === 'simplify' && !move.shown) { return this.simplifySlowly(move); }
-    if (move.kind === 'expand' || move.kind === 'absorb') { return this.expandSlowly(move); }
+    // Moves with working to show (3 x x + 3 x 4; a number going in: 2 x 5).
+    if (move.kind === 'expand' || move.kind === 'absorb' || move.kind === 'substitute' ||
+        move.kind === 'root') {
+      return this.expandSlowly(move);
+    }
     var result = E.play(this.eq, move);
     if (!result.ok) {
       this.say(result.reason);
@@ -282,6 +405,7 @@ never a Python frame loop.
     }
     this.history.push({eq: this.eq, label: result.label});
     this.eq = result.eq;
+    this.ahead = [];            // a new move from an earlier step: the old steps after it go
     this.selected = null;
     this.hush();
     this.draw(result);
@@ -320,6 +444,7 @@ never a Python frame loop.
     var self = this;
     this.history.push({eq: this.eq, label: result.label});
     this.eq = result.eq;
+    this.ahead = [];
     this.selected = null;
     this.hush();
     this.busy = true;
@@ -331,13 +456,10 @@ never a Python frame loop.
     return true;
   };
 
+  // One step back; the step undone waits, dimmed, to be gone forward to.
   Board.prototype.undo = function () {
     if (this.busy || !this.history.length) { return; }
-    var last = this.history.pop();
-    this.eq = last.eq;
-    this.selected = null;
-    this.hush();
-    this.draw(null);
+    this.backTo(this.history.length - 1);
   };
 
   // --- Animation: pieces fly from where they were (FLIP) ----------------------
@@ -493,6 +615,7 @@ never a Python frame loop.
       bracket = null;
     }
     var piece = coefficient || factor || bracket || term;
+    var offset = anchor(touch, e.target);
     this.touch = {
       x: touch.clientX, y: touch.clientY, target: e.target, piece: piece,
       kind: coefficient ? 'coefficient' : factor ? 'factor' : bracket ? 'bracket' : term ? 'term' : null,
@@ -503,9 +626,113 @@ never a Python frame loop.
           term ? +term.getAttribute('data-t') : null,
       dragging: false,
       measure: measure(this.stage),
-      offset: anchor(touch, e.target)
+      offset: offset
     };
+    if (this.touch.kind === 'term') { this.powerFor(this.touch, touch); this.bottomFor(this.touch, touch); }
     if (this.touch.piece) { e.preventDefault(); }   // hold the page still for a drag
+  };
+
+  // --- Pulling a power off (c\u00b2 -> c: square root both sides) ------------
+  //
+  // The little 2 of c\u00b2 is too small to hit reliably, so a square's power
+  // is grabbed three ways: touching the 2 itself, touching the top right of
+  // the term (POWER_CORNER of its width and height), or, on a board that
+  // can square root, dragging the term up steeply (POWER_RISE): sideways
+  // still carries the whole term across =. Letting go once the 2 is
+  // POWER_PULL off the term square roots both sides.
+
+  function isSquare(term) {
+    if (!term || !E.isTerm(term)) { return false; }
+    var names = Object.keys(term.l || {}).filter(function (v) { return term.l[v]; });
+    return names.length === 1 && term.l[names[0]] === 2;
+  }
+
+  function hasClass(el, name, stop) {
+    while (el && el !== stop && el.classList) {
+      if (el.classList.contains(name)) { return true; }
+      el = el.parentNode;
+    }
+    return false;
+  }
+
+  // Marks the touch t as on a square: t.power is the 2's element, and
+  // t.pulling is true when the touch already grabs it (the 2, or the corner).
+  Board.prototype.powerFor = function (t, touch) {
+    var found = E.find(this.eq, t.id);
+    if (!found || found.group || found.product || !isSquare(found.term)) { return; }
+    var power = t.piece.querySelector('.msupsub');
+    if (!power) { return; }
+    t.power = power;
+    if (hasClass(t.target, 'msupsub', t.piece)) { t.pulling = true; return; }
+    // The corner, only when the finger's reading is on the piece (see anchor).
+    if (t.offset[0] || t.offset[1]) { return; }
+    var r = t.piece.getBoundingClientRect();
+    t.pulling = touch.clientX >= r.right - r.width * POWER_CORNER &&
+                touch.clientY <= r.top + r.height * POWER_CORNER;
+  };
+
+  // --- Pulling the bottom off a fraction (O/10: the 10) --------------------
+  //
+  // What is underneath is small too, so it is grabbed by itself, by the
+  // lower part of the fraction (below BOTTOM_ZONE of its height), or by
+  // dragging the fraction down steeply (BOTTOM_FALL). It then drags as the
+  // bottom always has: across = multiplies both sides by it.
+
+  Board.prototype.bottomFor = function (t, touch) {
+    var bottom = t.piece.querySelector('[data-u]');
+    if (!bottom || !bottom.getBoundingClientRect().width) { return; }
+    t.bottom = bottom;
+    if (t.offset[0] || t.offset[1]) { return; }
+    var r = t.piece.getBoundingClientRect();
+    t.pullingBottom = touch.clientY >= r.top + r.height * BOTTOM_ZONE;
+  };
+
+  Board.prototype.pullsBottom = function (t, dx, dy) {
+    if (!t.bottom) { return false; }
+    return t.pullingBottom || (dy > 0 && dy >= Math.abs(dx) * BOTTOM_FALL);
+  };
+
+  // The drag becomes the bottom's own: the same as touching it directly.
+  Board.prototype.takeBottom = function (t) {
+    t.kind = 'coefficient';
+    t.part = 'bottom';
+    t.piece = t.bottom;
+    t.id = +t.bottom.getAttribute('data-u');
+  };
+
+  // At the start of a drag: does this one pull the power?
+  Board.prototype.pullsPower = function (t, dx, dy) {
+    if (!t.power) { return false; }
+    if (t.pulling) { return true; }
+    return !!this.eq.positive && dy < 0 && -dy >= Math.abs(dx) * POWER_RISE;
+  };
+
+  Board.prototype.liftPower = function (t) {
+    t.dragging = true;
+    t.kind = 'power';
+    t.term = t.piece;
+    t.piece = t.power;
+    var r = t.power.getBoundingClientRect();
+    var base = this.stage.getBoundingClientRect();
+    var f = document.createElement('div');
+    f.className = 'ak-float ak-power-float katex';
+    f.innerHTML = '<span class="mord">' + (t.power.textContent || '2').replace(/\u200b/g, '') + '</span>';
+    f.style.left = (r.left - base.left) / t.measure.rect - 6 + 'px';
+    f.style.top = (r.top - base.top) / t.measure.rect - 8 + 'px';
+    f.style.color = window.getComputedStyle(t.term).color;
+    this.stage.appendChild(f);
+    t.float = f;
+    t.home = r;
+    t.absorbed = [];
+    t.power.classList.add('ak-lifted');
+    this.hush();
+  };
+
+  // Which move letting the power go makes: none until the finger has
+  // carried it POWER_PULL from where it went down.
+  Board.prototype.powerDrop = function (t, x, y) {
+    var dx = x - (t.x + t.offset[0]), dy = y - (t.y + t.offset[1]);
+    return Math.sqrt(dx * dx + dy * dy) >= POWER_PULL ? {kind: 'root', args: [t.id]} : null;
   };
 
   Board.prototype.moveTo = function (e) {
@@ -515,13 +742,76 @@ never a Python frame loop.
     var dx = touch.clientX - t.x, dy = touch.clientY - t.y;
     if (!t.dragging && Math.sqrt(dx * dx + dy * dy) < DRAG_START) { return; }
     e.preventDefault();
-    if (!t.dragging) { this.lift(t); }
+    if (!t.dragging) {
+      if (this.pullsPower(t, dx, dy)) { this.liftPower(t); }
+      else {
+        if (this.pullsBottom(t, dx, dy)) { this.takeBottom(t); }
+        this.lift(t);
+      }
+    }
     // The float is drawn zoomed, so it moves by the finger's screen distance
     // divided by the zoom: it stays under the finger at any page zoom.
     var zoom = t.measure.zoom;
     t.float.style.transform = 'translate(' + dx / zoom + 'px,' + dy / zoom + 'px) scale(1.12)';
     var p = at(t, touch);
+    this.carry(t, p[0], p[1]);
+    if (t.absorbed.length) {
+      this.say((t.gone ? 'they cancel out' : t.label) + ': let go to finish', true);
+      return;
+    }
     this.hover(p[0], p[1]);
+  };
+
+  // Where an element sits in the stage, in CSS pixels (as rectsOf).
+  Board.prototype.rectIn = function (el) {
+    var base = this.stage.getBoundingClientRect(), scale = measure(this.stage).rect;
+    var r = el.getBoundingClientRect();
+    return {left: (r.left - base.left) / scale, top: (r.top - base.top) / scale,
+            width: r.width / scale, height: r.height / scale, html: el.outerHTML};
+  };
+
+  // Carrying: a dragged term near a like term in its place sucks it up. The
+  // engine collects it into the carried term (which keeps its id) in t.eq;
+  // the line only fades the piece, which flies into the finger.
+  Board.prototype.carry = function (t, x, y) {
+    if (t.kind !== 'term' || t.gone) { return; }
+    var mine = E.find(t.eq, t.id);
+    if (!mine || !E.isTerm(mine.term)) { return; }
+    var els = this.live.querySelectorAll('[data-t]');
+    for (var i = 0; i < els.length; i++) {
+      var id = +els[i].getAttribute('data-t');
+      if (id === t.id || t.absorbed.indexOf(id) >= 0) { continue; }
+      var other = E.find(t.eq, id);
+      if (!other || other.list !== mine.list || !E.like(other.term, mine.term)) { continue; }
+      var r = els[i].getBoundingClientRect();
+      var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
+      if (Math.sqrt(dx * dx + dy * dy) > CARRY_REACH) { continue; }
+      var result = E.collect(t.eq, id, t.id);
+      if (!result.ok) { continue; }
+      t.eq = result.eq;
+      t.label = t.label || result.label;
+      t.absorbed.push(id);
+      this.ghost(this.rectIn(els[i]), this.rectIn(t.float));
+      els[i].classList.add('ak-absorbed');
+      this.hideUnder(t);
+      var now = E.find(t.eq, t.id);
+      if (!now) { t.gone = true; }
+      this.redrawFloat(t, now ? now.term : null);
+      return;
+    }
+  };
+
+  // The piece in the finger, drawn again as the term it has become.
+  Board.prototype.redrawFloat = function (t, term) {
+    var holder = document.createElement('span');
+    var tex = term ? E.tex({left: [term], right: [], expression: true, subject: t.eq.subject,
+                            tagLetters: t.eq.tagLetters}) : '0';
+    window.katex.render(tex, holder, {displayMode: false, trust: true, strict: false, throwOnError: false});
+    var inner = holder.querySelector('.katex-html');
+    t.float.innerHTML = inner ? inner.innerHTML : holder.innerHTML;
+    this.paint(t.float);
+    t.float.classList.remove('ak-float-no');
+    t.float.classList.add('ak-float-yes');
   };
 
   Board.prototype.lift = function (t) {
@@ -541,6 +831,8 @@ never a Python frame loop.
     this.stage.appendChild(f);
     t.float = f;
     t.home = r;
+    t.eq = this.eq;            // what the carried collects make (see carry)
+    t.absorbed = [];
     t.piece.classList.add('ak-lifted');
     this.hush();
     var part = t.kind === 'bracket' ? 'bracket' : undefined;
@@ -571,6 +863,7 @@ never a Python frame loop.
 
   // Which move a drop at (x, y) would make, or null for no move.
   Board.prototype.dropAt = function (t, x, y) {
+    if (t.kind === 'power') { return this.powerDrop(t, x, y); }
     var found = E.find(this.eq, t.id);
     if (!found) { return null; }
     // Put back on its own spot: changed your mind, no move. (The spot is
@@ -770,6 +1063,20 @@ never a Python frame loop.
     var t = this.touch;
     this.touch = null;
     if (!t) { return; }
+    if (t.dragging && t.absorbed.length) {
+      // Let go after carrying: every collect it made is one step.
+      e.preventDefault();
+      t.piece.classList.remove('ak-lifted');
+      this.hideUnder(t);
+      if (t.float.parentNode) { t.float.parentNode.removeChild(t.float); }
+      this.history.push({eq: this.eq, label: t.label + (t.absorbed.length > 1 ? ' \u00d7' + t.absorbed.length : '')});
+      this.eq = t.eq;
+      this.ahead = [];
+      this.selected = null;
+      this.hush();
+      this.draw({effects: {}});
+      return;
+    }
     if (t.dragging) {
       e.preventDefault();
       var touch = e.changedTouches[0];
@@ -799,6 +1106,7 @@ never a Python frame loop.
     if (t && t.float && t.float.parentNode) { t.float.parentNode.removeChild(t.float); }
     if (t && t.piece) { t.piece.classList.remove('ak-lifted'); }
     this.hideUnder(t);
+    if (t && t.absorbed && t.absorbed.length) { this.draw(null); }   // bring the faded pieces back
   };
 
   // A tap: a tool, a pill, =, or a term. True when the board used it.
@@ -808,6 +1116,17 @@ never a Python frame loop.
       var name = tool.getAttribute('data-ak-tool');
       if (name === 'undo') { this.undo(); }
       if (name === 'restart') { this.restart(); this.hush(); this.draw(null); }
+      if (name === 'tape') { this.showTape(!!this.tapeHidden); }
+      return true;
+    }
+    var back = closest(target, 'data-ak-step');
+    if (back) {
+      this.backTo(+back.getAttribute('data-ak-step'));
+      return true;
+    }
+    var forward = closest(target, 'data-ak-forward');
+    if (forward) {
+      this.forwardTo(+forward.getAttribute('data-ak-forward'));
       return true;
     }
     var pill = closest(target, 'data-ak-move');
@@ -823,6 +1142,12 @@ never a Python frame loop.
     if (term) {
       var id = +term.getAttribute('data-t');
       var found = E.find(this.eq, id);
+      // A named value (sin 30\u00b0) becomes its number on a tap: 1/2.
+      var value = found ? E.valueMove(this.eq, id) : null;
+      if (value && E.play(this.eq, value).ok) {
+        this.play(value);
+        return true;
+      }
       // A fraction that can be simplified simplifies on a tap.
       if (found && E.simplify(this.eq, id).ok) {
         this.play({kind: 'simplify', args: [id]});
@@ -855,6 +1180,7 @@ never a Python frame loop.
       try {
         var text = all[i].getAttribute('data-ak-board');
         var board = new Board(all[i], JSON.parse(text));
+        all[i].akBoard = board;   // a host page (touchmaths) reaches the board here
         // Keyed by place and question, so a new question never takes an
         // old board's working.
         keepers['ak-board ' + i + ' ' + text] = board;

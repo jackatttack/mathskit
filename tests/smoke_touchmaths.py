@@ -1,0 +1,45 @@
+"""Smoke: every level of every question set makes sound questions that land on a board.
+
+Role: check · Part of: touchmaths/sets
+
+    RUN projects/touchmaths/tests/smoke_sets.py
+    PATHS: projects/touchmaths,projects/algebrakit
+
+For each set and level over many seeds: sets.make (which checks the
+question against contracts.py), then algebrakit reads its board. Prints a
+line per level with one example's script. This is the check a new set
+must pass.
+"""
+import random
+import sys
+
+from touchmaths import page, sets
+
+ROUNDS = 50
+
+
+def main():
+    failures, total = [], 0
+    for set_id, title, levels in sets.choices():
+        for level, label in levels:
+            example = None
+            for seed in range(ROUNDS):
+                total += 1
+                try:
+                    question = sets.make(set_id, level, random.Random(seed))
+                    assert page.board_shape(question), 'algebrakit cannot read %s' % question['board']['equation']
+                    example = example or question
+                except Exception as error:  # collect every failure, then report
+                    failures.append('%s level %s seed %d: %s' % (set_id, level, seed, error))
+            steps = ' > '.join(step['kind'] + ('(%s)' % step['side'] if 'side' in step else '')
+                               for step in example['script']) if example else '-'
+            print('%-10s %d %-28s %s' % (set_id, level, label, steps))
+    print('checked %d questions, %d failed' % (total, len(failures)))
+    for line in failures[:12]:
+        print('FAIL', line)
+    if failures:
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()

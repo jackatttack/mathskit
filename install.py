@@ -6,8 +6,10 @@ again at any time updates to the current GitHub release:
 - the previous install is kept as a dated backup, and only the newest
   KEEP_BACKUPS backups are kept;
 - if the installed version already matches GitHub, nothing is changed;
-- with Toolbox installed (github.com/jackatttack/editorkit), a Maths card is
-  written into Toolbox's tools, so Maths opens from the hub.
+- Toolbox (github.com/jackatttack/editorkit) comes first: its own installer
+  runs from GitHub, installing it when missing and updating it otherwise;
+- Maths and Touch maths cards are written into Toolbox's tools, so both
+  open from the hub.
 
     main()                                  install or update from GitHub
     main(documents=folder, source=folder)   the same from a local copy (tests)
@@ -32,9 +34,11 @@ ARCHIVE_FOLDER = "mathskit-main"          # the one folder inside GitHub's zip
 INSTALL_NAME = "Mathskit"
 VERSION_FILE = "RELEASE_VERSION.txt"
 KEEP_BACKUPS = 2
-# User data carried from the old install into the new one (none yet).
+# Toolbox (editorkit): its own installer, run first on every install or update.
+EDITORKIT_INSTALLER_URL = "https://raw.githubusercontent.com/jackatttack/editorkit/main/install.py"
+# User data carried from the old install into the new one.
 USER_FOLDERS = ()
-USER_FILES = ()
+USER_FILES = (".lab_choice.json",)     # Touch maths: the levels chosen
 # The Toolbox card. Written only when Documents/Toolbox exists.
 TOOLBOX_TOOLS = ("Toolbox", "tools")
 CARD_FILE = "mathskit.json"
@@ -47,6 +51,16 @@ CARD = {
     "about": ("Lessons to teach from: worked examples you step through, questions "
               "with touch algebra boards, key facts, and a question bank."),
 }
+TOUCH_CARD_FILE = "touchmaths.json"
+TOUCH_CARD = {
+    "name": "Touch maths",
+    "emoji": "\U0001f4d0",
+    "what": "questions that play onto a touch board",
+    "module": "touchmaths_tool",
+    "function": "main",
+    "about": ("A question animates its pieces onto a board, then you solve it by touch: "
+              "perimeters, angles, Pythagoras, trigonometry, polygons and formulas."),
+}
 # The card older MathsGen installs wrote for the copy of Maths they carried.
 OLD_CARD_FILE = "mathsgen_maths.json"
 OLD_CARD_FOLDER = os.path.join("mathsgen", "mathskit")
@@ -56,6 +70,9 @@ REQUIRED = (
     "mathskit/lesson.py",
     "algebrakit/equations.py",
     "algebrakit/web/engine.js",
+    "touchmaths_tool.py",
+    "touchmaths/sets.py",
+    "touchmaths/web/stage.js",
     "mathsgen/mathsgen/catalogue.py",
     "katex/katex.min.js",
     "README.md",
@@ -165,24 +182,25 @@ def prune_backups(documents):
 def forget_loaded_code():
     """Drop modules from an earlier copy already loaded in this session."""
     for name in list(sys.modules):
-        if name.split(".")[0] in ("mathskit", "algebrakit", "mathsgen", "maths_tool"):
+        if name.split(".")[0] in ("mathskit", "algebrakit", "mathsgen", "maths_tool",
+                                  "touchmaths", "touchmaths_tool"):
             del sys.modules[name]
 
 
 def add_card(documents, target):
-    """Write Toolbox's Maths card when Toolbox is installed, through a temp
-    file. Retires the card older MathsGen installs wrote for their copy of
-    Maths. Returns True when the card was written."""
+    """Write Toolbox's Maths and Touch maths cards when Toolbox is installed,
+    each through a temp file. Retires the card older MathsGen installs wrote
+    for their copy of Maths. Returns True when the cards were written."""
     toolbox = documents / TOOLBOX_TOOLS[0]
     if not toolbox.is_dir():
         return False
     folder = documents.joinpath(*TOOLBOX_TOOLS)
     folder.mkdir(parents=True, exist_ok=True)
-    card = dict(CARD, folder=str(target))
-    temporary = folder / (CARD_FILE + ".tmp")
-    temporary.write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n",
-                         encoding="utf-8")
-    os.replace(str(temporary), str(folder / CARD_FILE))
+    for name, card in ((CARD_FILE, CARD), (TOUCH_CARD_FILE, TOUCH_CARD)):
+        temporary = folder / (name + ".tmp")
+        temporary.write_text(json.dumps(dict(card, folder=str(target)), indent=2,
+                                        ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(str(temporary), str(folder / name))
     old = folder / OLD_CARD_FILE
     if old.is_file():
         try:
@@ -195,12 +213,45 @@ def add_card(documents, target):
     return True
 
 
+def editorkit_installed(documents):
+    return (documents / "site-packages-3" / "editorkit" / "__init__.py").is_file()
+
+
+def ensure_editorkit(documents):
+    """Install Toolbox (editorkit) or bring it up to date by running its own
+    installer from GitHub. Missing and unreachable stops this install; an
+    installed copy that cannot be updated is only a warning."""
+    had = editorkit_installed(documents)
+    print("Checking Toolbox (editorkit) on GitHub...")
+    script = documents / ".editorkit_install.py"
+    try:
+        with urlopen(EDITORKIT_INSTALLER_URL, timeout=60) as response:
+            payload = response.read(MAX_FILE_BYTES + 1)
+        if len(payload) > MAX_FILE_BYTES:
+            raise RuntimeError("Toolbox's installer exceeds the expected size.")
+        code = payload.decode("utf-8")
+        script.write_text(code, encoding="utf-8")
+        exec(compile(code, str(script), "exec"),
+             {"__name__": "__main__", "__file__": str(script)})
+    except (Exception, SystemExit) as error:
+        if not had:
+            raise RuntimeError("Maths needs Toolbox (editorkit), and it could not be "
+                               "installed: {}".format(error))
+        print("Could not update Toolbox ({}); carrying on with the installed copy.".format(error))
+    finally:
+        try:
+            script.unlink()
+        except OSError:
+            pass
+
+
 def main(documents=None, source=None):
     """Install or update. Returns 'installed', 'updated' or 'current'."""
     documents = Path(documents) if documents else pythonista_documents()
     target = documents / INSTALL_NAME
     old_version = installed_version(target) if target.exists() else None
-    if source is None:
+    if source is None:                    # a local copy (the stage tool's test) stays offline
+        ensure_editorkit(documents)
         print("Checking GitHub for the latest Maths...")
         archive = download_archive()
     else:
@@ -240,7 +291,7 @@ def main(documents=None, source=None):
     removed = prune_backups(documents)
     forget_loaded_code()
     if add_card(documents, target):
-        print("Added Maths to Toolbox.")
+        print("Added Maths and Touch maths to Toolbox.")
     else:
         print("Toolbox is not installed: get it from github.com/jackatttack/editorkit,")
         print("then run this installer again to add the Maths card.")
@@ -252,7 +303,8 @@ def main(documents=None, source=None):
         print("Previous install backed up at {}".format(backup.name))
         if removed:
             print("Removed {} older backup{}.".format(removed, "" if removed == 1 else "s"))
-    print("Open Maths from Toolbox, or run {}/maths_tool.py.".format(INSTALL_NAME))
+    print("Open Maths or Touch maths from Toolbox, or run {0}/maths_tool.py or "
+          "{0}/touchmaths_tool.py.".format(INSTALL_NAME))
     print("If anything still looks old, close Pythonista fully and reopen it.")
     return "installed" if backup is None else "updated"
 

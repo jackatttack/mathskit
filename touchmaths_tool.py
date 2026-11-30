@@ -1,0 +1,169 @@
+"""touchmaths lab: questions from the sets play onto an algebrakit board. Run by hand.
+
+Role: run, check · Part of: touchmaths · Entry
+
+Two tabs. Choose: every set (touchmaths/sets.py) with its levels as
+toggles; pick any mix, All or None per set. Toggles flip on the page
+(web/choose.js) and report back with a message, so the page never redraws
+or jumps. The choice is kept between runs (.lab_choice.json beside this
+file). Lesson: the question, New
+question, Same again and Replay, and a line saying where questions are
+drawn from. New draws at random from the levels chosen; Same again draws
+a fresh question of the set and level on screen (for testing a change
+to one kind). A new set shows in Choose by itself.
+"""
+import html
+import json
+import os
+import random
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ALGEBRAKIT = os.path.join(os.path.dirname(HERE), 'algebrakit')
+for folder in (HERE, ALGEBRAKIT):
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+# While touchmaths is young: always load the latest edit of it and its kits.
+for name in list(sys.modules):
+    if name.split('.')[0] in ('touchmaths', 'algebrakit'):
+        del sys.modules[name]
+
+import editorkit as ek  # noqa: E402
+from editorkit.web import cards, prose  # noqa: E402
+from editorkit.web import tiles as web_tiles  # noqa: E402
+
+from touchmaths import page as stage_page, sets  # noqa: E402
+
+# ---- Settings (editable) --------------------------------------------------
+TITLE = 'touchmaths'
+EMOJI = '\U0001f4d0'
+WINDOW_KEY = 'touchmaths-lab'
+CHOICE_FILE = os.path.join(HERE, '.lab_choice.json')
+FIRST_CHOICE = [('perimeter', 1)]     # what Lesson draws from before anything is chosen
+
+
+# ---- The choice (gather, store) ---------------------------------------------------
+
+def load_choice():
+    """[(set id, level)] kept from last time, only those that still exist."""
+    known = {(set_id, level) for set_id, _, levels in sets.choices() for level, _ in levels}
+    try:
+        with open(CHOICE_FILE, encoding='utf-8') as handle:
+            kept = [tuple(pair) for pair in json.load(handle)]
+    except (OSError, ValueError, TypeError):
+        return list(FIRST_CHOICE)
+    kept = [pair for pair in kept if pair in known]
+    return kept or list(FIRST_CHOICE)
+
+
+def save_choice(chosen):
+    temporary = CHOICE_FILE + '.tmp'
+    with open(temporary, 'w', encoding='utf-8') as handle:
+        json.dump(sorted(chosen), handle)
+    os.replace(temporary, CHOICE_FILE)
+
+
+class Lab:
+    def __init__(self, window):
+        extras = stage_page.page_extras()
+        self.lesson = web_tiles.Cards(window, on_pick=self.lesson_picked, zoom_key=WINDOW_KEY,
+                                      extra_css=extras)
+        self.choose = web_tiles.Cards(window, on_pick=lambda item: None, zoom_key=WINDOW_KEY + '-choose',
+                                      extra_css=extras)
+        self.choose.on_message('tm-picks', self.picks_sent)
+        self.rng = random.Random()
+        self.chosen = load_choice()
+        self.question = self.draw()
+
+    # ---- Lesson ------------------------------------------------------------------
+    def draw(self):
+        set_id, level = self.rng.choice(self.chosen)
+        return sets.make(set_id, level, self.rng)
+
+    def lesson_picked(self, item):
+        if item == 'new':
+            self.question = self.draw()
+        elif item == 'again':
+            self.question = sets.make(self.question['set'], self.question['level'], self.rng)
+        elif item != 'replay':
+            return
+        self.show_lesson()
+
+    def show_lesson(self):
+        page = cards.Page()
+        try:
+            stage = stage_page.question_html(self.question)
+        except Exception as error:  # show the reason on the page, keep the lab open
+            stage = '<p style="color:var(--muted)">Could not build this question: %s</p>' % html.escape(repr(error))
+        title = sets.SETS[self.question['set']]['title']
+        controls = ('<div class="ak-tools tm-controls"><span class="ak-pill" %s>New question</span>'
+                    '<span class="ak-pill" %s>Same again</span>'
+                    '<span class="ak-pill" %s>Replay</span></div>'
+                    '<div class="tm-summary">%s</div>' % (page.go('new'), page.go('again'), page.go('replay'),
+                                                         self.summary()))
+        page.prose(prose.heading(title, 1), stage, controls)
+        self.lesson.show(page)
+
+    def summary(self):
+        """'Angles · level 2: Triangle · from 5 levels chosen'."""
+        labels = dict((pair, label) for set_id, _, levels in sets.choices()
+                      for pair, label in (((set_id, level), label) for level, label in levels))
+        here = (self.question['set'], self.question['level']) 
+        return html.escape('%s · level %d: %s · from %d level%s chosen' % (
+            sets.SETS[here[0]]['title'], here[1], labels.get(here, ''),
+            len(self.chosen), '' if len(self.chosen) == 1 else 's'))
+
+    # ---- Choose ------------------------------------------------------------------
+    def picks_sent(self, data):
+        """The Choose page's toggles changed: data is {keys: ['set:level', ...]}."""
+        known = {(set_id, level) for set_id, _, levels in sets.choices() for level, _ in levels}
+        picked = []
+        for key in (data or {}).get('keys', []):
+            set_id, _, level = str(key).partition(':')
+            pair = (set_id, int(level)) if level.isdigit() else None
+            if pair in known and pair not in picked:
+                picked.append(pair)
+        if not picked:
+            return
+        self.chosen = picked
+        save_choice(self.chosen)
+        # The question in play stays unless its level is no longer chosen.
+        if (self.question['set'], self.question['level']) not in self.chosen:
+            self.question = self.draw()
+            self.show_lesson()
+        else:
+            self.lesson.patch('.tm-summary', self.summary())
+
+    def show_choose(self):
+        page = cards.Page()
+        blocks = [prose.heading('Choose questions', 1),
+                  '<p class="tm-summary">Lesson draws from the levels picked, at random. '
+                  '<span data-tm-count>%d</span> chosen.</p>' % len(self.chosen)]
+        for set_id, title, levels in sets.choices():
+            pills = ''.join('<span class="ak-pill tm-pick%s" data-tm-pick="%s:%d" data-tm-group="%s">'
+                            '%d \u00b7 %s</span>' % (' tm-on' if (set_id, level) in self.chosen else '',
+                                                     set_id, level, set_id, level, html.escape(label))
+                            for level, label in levels)
+            blocks.append('<div class="tm-set"><div class="tm-set-head">%s'
+                          '<span class="tm-set-tools">'
+                          '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="on">All</span>'
+                          '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="off">None</span>'
+                          '</span></div><div class="ak-tools tm-set-levels">%s</div></div>' % (
+                              html.escape(title), set_id, set_id, pills))
+        page.prose(*blocks)
+        self.choose.show(page)
+
+
+def main():
+    window = ek.Window(TITLE, emoji=EMOJI, key=WINDOW_KEY)
+    lab = Lab(window)
+    lab.show_lesson()
+    lab.show_choose()
+    window.add_page('Lesson', lab.lesson)
+    window.add_page('Choose', lab.choose)
+    window.show()
+    return window
+
+
+if __name__ == '__main__':
+    ek.run_tool(main)

@@ -481,5 +481,161 @@ var inq = E.make({left: [{k: 2, terms: [{n: 1, v: 'x', p: 2}, {n: 4, v: 'x'}, {n
 check(E.insideMoves(inq, inq.left[0].terms[1].id), '4x of 2(x² + 4x + 3): the inside factorises, the term lifts');
 check(!E.insideMoves(ax1, ax1.left[0].id), 'the group itself is not inside anything');
 
+// Substituting (touchmaths formula questions): a number in place of a letter
+var vf = E.make({left: [{n: 1, v: 'v'}], right: [{n: 1, v: 'u'}, {n: 1, l: {a: 1, t: 1}}]});
+var su = E.substitute(vf, 'u', {n: 3, d: 1});
+check(su.ok && E.bodyText(su.eq.right[0]) === '3' && su.eq.right[0].id === vf.right[0].id &&
+      su.label === 'u = 3' && su.word === 'substitute u = 3', 'u = 3: v = 3 + at, id kept');
+var sa = E.substitute(su.eq, 'a', {n: 2, d: 1});
+check(sa.ok && E.bodyText(sa.eq.right[1]) === '2t', 'a = 2 into at: 2t');
+check(E.tex(sa.eq, sa.working).indexOf('\\htmlData{v=a}{2}\\times t') >= 0, 'working shows 2 x t, the 2 tagged as a');
+var st = E.substitute(sa.eq, 't', {n: 5, d: 1});
+check(st.ok && E.bodyText(st.eq.right[1]) === '10', 't = 5 into 2t: 10');
+check(E.tex(st.eq, st.working).indexOf('2\\times \\htmlData{v=t}{5}') >= 0, 'working shows 2 x 5, the 5 tagged as t');
+var sum = E.collect(st.eq, st.eq.right[1].id, st.eq.right[0].id);
+check(sum.ok && E.bodyText(sum.eq.right[0]) === '13', '3 + 10 = 13');
+var sv = E.substitute(sum.eq, 'v', {n: 13, d: 1});
+check(!E.substitute(st.eq, 'q', {n: 1, d: 1}).ok && /no q/.test(E.substitute(st.eq, 'q', {n: 1, d: 1}).reason),
+      'a letter that is not there is refused');
+// Find t: 13 = 3 + 2t after putting in v, u, a, then solve
+var ft = E.substitute(E.substitute(E.substitute(vf, 'v', {n: 13, d: 1}).eq, 'u', {n: 3, d: 1}).eq, 'a', {n: 2, d: 1});
+check(ft.ok && side(ft.eq, 'left') === '13/1' && side(ft.eq, 'right') === '3/1 2/1t', 'v, u, a in: 13 = 3 + 2t');
+var ftSolved = moveAll(ft.eq, [['across', function (e) { return [e.right[0].id]; }],
+                               ['collect', function (e) { return [e.left[1].id, e.left[0].id]; }],
+                               ['divide', function (e) { return [e.right[0].id]; }],
+                               ['simplify', function (e) { return [e.left[0].id]; }]]);
+check(ftSolved.ok && E.solved(ftSolved.eq).letter === 't' && E.solved(ftSolved.eq).value === '5',
+      'then solve: t = 5');
+// Negative numbers, powers, letters underneath, brackets
+var neg2 = E.make({left: [{n: 1, v: 'y'}], right: [{n: 2, v: 'x'}, {n: 1}]});
+var sn = E.substitute(neg2, 'x', {n: -3, d: 1});
+check(sn.ok && sn.eq.right[0].n === -6, 'x = -3 into 2x: -6');
+var snTex = E.tex(sn.eq, sn.working);
+check(snTex.indexOf('2\\times \\htmlData{v=x}{\\left(-3\\right)}') >= 0 && snTex.indexOf('-2\\times') < 0,
+      'working 2 x (-3) keeps the old sign');
+var sq2 = E.make({left: [{n: 1, v: 'A'}], right: [{n: 3, v: 'r', p: 2}]});
+var ss = E.substitute(sq2, 'r', {n: 4, d: 1});
+check(ss.ok && E.bodyText(ss.eq.right[0]) === '48' && E.tex(ss.eq, ss.working).indexOf('3\\times \\htmlData{v=r}{4}^{2}') >= 0,
+      'r = 4 into 3r²: 3 x 4² = 48');
+var spd = E.make({left: [{n: 1, v: 's'}], right: [{n: 1, l: {d: 1, t: -1}}]});
+var sd2 = E.substitute(E.substitute(spd, 'd', {n: 100, d: 1}).eq, 't', {n: 8, d: 1});
+check(sd2.ok && side(sd2.eq, 'right') === '100/8' && E.simplify(sd2.eq, sd2.eq.right[0].id).ok,
+      's = d/t, d = 100, t = 8: 100/8, then simplify');
+var br = E.make({left: [{n: 1, v: 'P'}], right: [{k: 2, terms: [{n: 1, v: 'l'}, {n: 1, v: 'w'}]}]});
+var sb = E.substitute(E.substitute(br, 'l', {n: 7, d: 1}).eq, 'w', {n: 4, d: 1});
+check(sb.ok && E.bodyText(sb.eq.right[0]) === '2(7 + 4)', 'P = 2(l + w): 2(7 + 4)');
+var kx = E.make({left: [{k: 1, kv: 'x', terms: [{n: 1, v: 'y'}, {n: 2}]}], right: [{n: 20}]});
+var sk = E.substitute(kx, 'x', {n: 4, d: 1});
+check(sk.ok && E.bodyText(sk.eq.left[0]) === '4(y + 2)', 'into a bracket factor: x(y + 2) -> 4(y + 2)');
+var half = E.substitute(neg2, 'x', {n: 1, d: 2});
+check(half.ok && half.eq.right[0].n === 2 && half.eq.right[0].d === 2, 'x = 1/2 into 2x: 2/2, unreduced');
+var subj = E.make({left: [{n: 1, v: 'v'}], right: [{n: 1, v: 'u'}, {n: 1, l: {a: 1, t: 1}}], subject: 't'});
+check(E.substitute(subj, 't', {n: 2, d: 1}).eq.subject === null, 'substituting the subject clears it');
+check(E.play(vf, {kind: 'substitute', args: ['u', {n: 3, d: 1}]}).ok, 'substitute through play');
+
+// Letters tagged one by one when the shape brings colours
+var coloured = E.make({left: [{n: 1, v: 'V'}], right: [{n: 1, l: {I: 1, R: 1}}], colours: {I: '#58a6ff', R: '#f778ba', V: '#3fb950'}});
+var ctex = E.tex(coloured);
+check(coloured.tagLetters && ctex.indexOf('\\htmlData{v=I}{I}\\htmlData{v=R}{R}') >= 0, 'IR: each letter tagged data-v');
+check(E.tex(vf).indexOf('htmlData{v=') < 0, 'no colours: letters untagged as before');
+var csub = E.substitute(coloured, 'R', {n: 11, d: 1});
+check(csub.ok && csub.eq.tagLetters && E.tex(csub.eq).indexOf('\\htmlData{v=I}{I}') >= 0, 'tagging survives a move');
+check(E.plainTex(coloured).indexOf('htmlData') < 0, 'plain tex still has no tags');
+var sq3 = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, v: 'r', p: 2}], colours: {A: '#fff', r: '#000'}});
+check(E.tex(sq3).indexOf('\\htmlData{v=r}{r}^{2}') >= 0, 'r squared tagged with its power outside');
+
+// Answers as TeX for the board's solved message
+check(E.solved(s.eq).tex.replace(/[{} ]/g, '') === 'x=5', 'answer tex: x = 5');
+check(E.solved(s2.eq).tex.indexOf('\\frac{') >= 0 && E.solved(s2.eq).tex.indexOf('htmlData') < 0,
+      'answer tex: t = (v - u)/a as a fraction, no touch tags');
+var colouredDone = E.make({left: [{n: 1, v: 'V'}], right: [{n: 88}], colours: {V: '#3fb950'}});
+check(E.solved(colouredDone).tex.indexOf('\\htmlData{v=V}{V}') === 0, 'answer tex keeps letter colour tags');
+// Square roots on length boards (touchmaths Pythagoras)
+var hyp = E.make({left: [{n: 1, v: 'a', p: 2}, {n: 1, v: 'b', p: 2}], right: [{n: 1, v: 'c', p: 2}], positive: true});
+var hp = moveAll(hyp, [['substitute', function () { return ['a', {n: 3, d: 1}, true]; }],
+                       ['substitute', function () { return ['b', {n: 4, d: 1}, true]; }],
+                       ['collect', function (e) { return [e.left[1].id, e.left[0].id]; }]]);
+check(hp.ok && side(hp.eq, 'left') === '25/1' && side(hp.eq, 'right') === '1/1c2', 'a = 3, b = 4: 25 = c²');
+check(hp.eq.positive, 'positive survives moves');
+var hr = E.root(hp.eq, hp.eq.right[0].id);
+check(hr.ok && side(hr.eq, 'left') === '5/1' && side(hr.eq, 'right') === '1/1c' && hr.label === '√ both sides',
+      'square root: 5 = c');
+check(E.tex(hp.eq, hr.working).indexOf('\\sqrt{') >= 0, 'root working shows square roots');
+check(E.solved(E.swap(hr.eq).eq).value === '5', 'c = 5 solved');
+check(E.available(hp.eq, hp.eq.right[0].id).some(function (m) { return m.kind === 'root'; }), 'root offered on c²');
+var leg = E.make({left: [{n: 1, v: 'a', p: 2}, {n: 1, v: 'b', p: 2}], right: [{n: 1, v: 'c', p: 2}], positive: true});
+var lp = moveAll(leg, [['substitute', function () { return ['a', {n: 5, d: 1}, true]; }],
+                       ['substitute', function () { return ['c', {n: 13, d: 1}, true]; }],
+                       ['across', function (e) { return [e.left[0].id]; }],
+                       ['collect', function (e) { return [e.right[1].id, e.right[0].id]; }],
+                       ['root', function (e) { return [e.left[0].id]; }]]);
+check(lp.ok && side(lp.eq, 'left') === '1/1b' && side(lp.eq, 'right') === '12/1' && E.solved(lp.eq).value === '12',
+      'a = 5, c = 13: b² = 144, b = 12');
+var notSquare = E.make({left: [{n: 1, v: 'c', p: 2}], right: [{n: 24}], positive: true});
+check(!E.root(notSquare, notSquare.left[0].id).ok && /not a square/.test(E.root(notSquare, notSquare.left[0].id).reason),
+      '24 is not a square: refused');
+var twoTerms = E.make({left: [{n: 1, v: 'c', p: 2}], right: [{n: 9}, {n: 16}], positive: true});
+check(/one number/.test(E.root(twoTerms, twoTerms.left[0].id).reason), 'collect first: refused');
+var notLength = E.make({left: [{n: 1, v: 'x', p: 2}], right: [{n: 25}]});
+check(!E.root(notLength, notLength.left[0].id).ok && !E.available(notLength, notLength.left[0].id).some(function (m) { return m.kind === 'root'; }),
+      'not a length board: no root (it would need ±)');
+var four = E.make({left: [{n: 4, v: 'c', p: 2}], right: [{n: 36}], positive: true});
+var fr = E.root(four, four.left[0].id);
+check(fr.ok && side(fr.eq, 'left') === '2/1c' && side(fr.eq, 'right') === '6/1', '4c² = 36 -> 2c = 6');
+var crowd = E.make({left: [{n: 1, v: 'c', p: 2}, {n: 1}], right: [{n: 26}], positive: true});
+check(/own first/.test(E.root(crowd, crowd.left[0].id).reason), 'square not alone: refused');
+// Named letters (trig): S drawn as sin 30\u00b0, worth 1/2 on a tap.
+var trigNames = {S: {tex: '\\sin 30^{\\circ}', text: 'sin 30\u00b0'}}, trigValues = {S: {n: 1, d: 2}};
+var trig = E.make({left: [{n: 1, v: 'S', p: 1}], right: [{n: 1, d: 1, l: {H: -1, O: 1}}],
+                   names: trigNames, values: trigValues, colours: {S: '#f0883e'}, positive: true});
+check(/\\sin 30\^\{\\circ\}/.test(E.tex(trig)) && !/\{S\}/.test(E.tex(trig)), 'a named letter is drawn as its name');
+var tr = E.substitute(trig, 'H', {n: 10, d: 1});
+check(tr.ok && tr.eq.names === trigNames && tr.eq.values === trigValues, 'names and values carry through a move');
+var tv = E.valueMove(tr.eq, tr.eq.left[0].id);
+check(tv && tv.kind === 'substitute' && tv.args[0] === 'S' && tv.args[1].d === 2, 'a tap on sin 30\u00b0 offers its value');
+check(E.valueMove(tr.eq, tr.eq.right[0].id) === null, 'a term with no named value: no value move');
+var th = E.play(tr.eq, tv);
+check(th.ok && th.label === 'sin 30\u00b0 = 1/2' && th.eq.left[0].n === 1 && th.eq.left[0].d === 2,
+      'sin 30\u00b0 -> 1/2, labelled by its name');
+var tm = E.divide(th.eq, th.eq.right[0].id, 'bottom');
+var ts = tm.ok ? E.simplify(tm.eq, tm.eq.left[0].id) : null;
+check(ts && ts.ok && E.solved(ts.eq) && E.solved(ts.eq).value === '5', '1/2 = O/10 -> 10/2 = O -> O = 5');
+var under = E.substitute(trig, 'O', {n: 6, d: 1});
+var uh = E.play(under.eq, E.valueMove(under.eq, under.eq.left[0].id));
+var um = E.divide(uh.eq, uh.eq.right[0].id, 'bottom');
+var ud = um.ok ? E.divide(um.eq, um.eq.left[0].id) : null;
+check(ud && ud.ok && E.solved(ud.eq) && E.solved(ud.eq).value === '12', '1/2 = 6/H -> H/2 = 6 -> H = 12');
+// A whole number for a squared letter waits as 7\u00b2 until tapped.
+var sqHold = E.make({left: [{n: 1, v: 'a', p: 2}, {n: 1, v: 'b', p: 2}], right: [{n: 1, v: 'c', p: 2}],
+                     colours: {a: '#2dd4bf'}, positive: true});
+var held = E.substitute(sqHold, 'a', {n: 7, d: 1});
+check(held.ok && held.label === 'a = 7' && held.eq.left[0].l.a === 2 && held.eq.values.a.n === 7,
+      'a = 7 into a\u00b2: held as 7\u00b2, the letter still there');
+check(/7\}+\^\{2\}/.test(E.tex(held.eq)), 'held: drawn as 7\u00b2');
+check(!sqHold.names, 'holding leaves the board it came from alone');
+var heldTap = E.valueMove(held.eq, held.eq.left[0].id);
+var worked = E.play(held.eq, heldTap);
+check(worked.ok && worked.label === '7\u00b2 = 49' && worked.eq.left[0].n === 49 && !worked.eq.left[0].l.a,
+      'a tap on 7\u00b2: 49, labelled 7\u00b2 = 49');
+check(E.solved(E.make({left: [{n: 1, v: 'c', p: 1}], right: [{n: 1, v: 'a', p: 2}], names: held.eq.names, values: held.eq.values})) === null,
+      'not solved while a held square is still to work out');
+var twice = E.make({left: [{n: 2, v: 'a', p: 2}], right: [{n: 50}]});
+check(E.substitute(twice, 'a', {n: 5, d: 1}).eq.left[0].n === 50, '2a\u00b2: no holding (2 next to 5\u00b2 would read as 25\u00b2)');
+var plain = E.make({left: [{n: 1, v: 'a', p: 1}], right: [{n: 9}]});
+check(!E.substitute(plain, 'a', {n: 5, d: 1}).eq.names, 'a letter not squared: put in at once');
+
+// Loaded the way a page loads it (no module), the engine must publish
+// itself as AlgebraEngine. (2026-11-29: a function named root hid the
+// file's handle on window, and every board went blank.) Runs under node;
+// skipped where there is no vm module (jsrun on the device).
+// (Module names go through a variable: jsrun preloads every quoted require.)
+var nodeModule = function (name) { try { return require(name); } catch (none) { return null; } };
+var vm = nodeModule(['v', 'm'].join(''));
+if (vm && vm.runInNewContext) {
+  var fs = nodeModule(['f', 's'].join('')), path = nodeModule(['pa', 'th'].join(''));
+  var page = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../algebrakit/web/engine.js'), 'utf8'), page);
+  check(page.AlgebraEngine && typeof page.AlgebraEngine.make === 'function', 'a page load publishes AlgebraEngine');
+}
 console.log(failures ? failures + ' FAILED' : 'all passed');
 process.exit(failures ? 1 : 0);

@@ -17,12 +17,16 @@
 .ak-live [data-side] { border-radius: 10px; }
 .ak-live [data-t] { border-radius: 8px; padding: 0 2px; }
 [data-f="n"] { color: var(--ak-number); }
+/* A board colouring letters one by one (shape.colours): numbers in front of
+   letters take the number colour too. */
+.ak-lettered [data-c] { color: var(--ak-number); }
 /* Letter families (x1, x2, a1...) are coloured by board.js (FAMILY_FIXED,
    FAMILY_PALETTE), so any letter gets a colour. */
 [data-f="g"] { color: var(--text); }
 .ak-live [data-t].ak-picked { background: var(--wash-strong); box-shadow: 0 0 0 2px var(--accent); }
 .ak-live .ak-target { background: var(--wash-strong); box-shadow: 0 0 0 2px #3fb950; }
 .ak-live .ak-lifted { opacity: 0.25; }
+.ak-live .ak-absorbed { opacity: 0.1; transition: opacity 200ms ease; }
 .ak-flip { animation: ak-flip 520ms ease; }
 .ak-touched { animation: ak-pulse 520ms ease; }
 @keyframes ak-flip { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
@@ -36,6 +40,7 @@
 .ak-float [data-t], .ak-float [data-c] { display: inline-block; }
 .ak-float-yes { background: rgba(63, 185, 80, 0.18); box-shadow: 0 0 0 2px #3fb950; }
 .ak-float-no { background: rgba(255, 123, 114, 0.16); box-shadow: 0 0 0 2px #ff7b72; }
+.ak-power-float { font-size: 26px; padding: 0 6px; }
 
 /* The bar under the other side: drop a lone 3x on it to divide. */
 .ak-under { position: absolute; height: 26px; border-top: 3px dashed var(--muted);
@@ -49,6 +54,11 @@
   border-bottom: 1px solid var(--rule); font-size: 19px; }
 .ak-line-tex { flex: 1; min-width: 0; overflow-x: auto; }
 .ak-line-op { font-size: 15px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+/* Going back (or forward) is the small pill at the end of a line, never the line. */
+.ak-line-go { cursor: pointer; flex: none; align-self: center; font-size: 17px; line-height: 1;
+              color: var(--accent); background: var(--wash); border-radius: 999px; padding: 6px 10px; }
+.ak-ahead .ak-line { opacity: 0.4; border-bottom: none; border-top: 1px solid var(--rule); }
+.ak-tape-hidden .ak-trail, .ak-tape-hidden .ak-ahead { display: none; }
 
 .ak-note { min-height: 1.4em; font-size: 16px; color: var(--muted); text-align: center;
   opacity: 0; transition: opacity 200ms ease; padding: 2px 8px; }
