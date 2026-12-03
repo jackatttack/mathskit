@@ -11,8 +11,8 @@ Adding a set: write its generator (a pure module that makes questions in
 the contracts.py shape, script included) and add an entry to SETS. No
 JavaScript, unless it needs a step kind the stage does not have yet.
 """
-from . import (angles, contracts, facts, formulas, nonright, parallel, perimeter, polygons, pythagoras, trig,
-               two_triangles)
+from . import (angles, contracts, facts, formulas, nonright, parallel, perimeter, polygons, pythagoras, sequences,
+               trig, two_triangles)
 
 
 def perimeter_level(shape, setup):
@@ -49,6 +49,10 @@ def trig_level(find):
 
 def nonright_level(kind):
     return lambda rng: nonright.question(rng, kind)
+
+
+def sequence_level(kind):
+    return lambda rng: sequences.question(rng, kind)
 
 
 def formula_level(keys, setup):
@@ -134,8 +138,17 @@ SETS = {
             (4, 'Find a letter: fractions', formula_level(('speed', 'triangle'), 'find')),
         ],
     },
+    'sequences': {
+        'title': 'Sequences',
+        'levels': [
+            (1, 'The nth term: going up', sequence_level('up')),
+            (2, 'The nth term: going down', sequence_level('down')),
+            (3, 'The nth term, then a far term', sequence_level('term')),
+            (4, 'The nth term, then which term a number is', sequence_level('which')),
+        ],
+    },
 }
-ORDER = ('perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas')
+ORDER = ('perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas', 'sequences')
 
 
 def choices():

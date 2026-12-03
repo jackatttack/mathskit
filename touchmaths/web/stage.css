@@ -158,3 +158,22 @@
    onto it, then faded in under it (stage.js arrive). */
 .tm-tray .ak-board { transition: opacity 260ms; }
 .tm-tray.tm-arriving .ak-board { opacity: 0; }
+/* Sequences: the terms over their positions, the hops between terms
+   (web/sequence.js) */
+.tm-seq { position: relative; display: inline-block; padding-top: 40px; margin: 6px 0 4px; }
+.tm-seq-row { display: flex; align-items: baseline; }
+.tm-seq-key, .tm-seq-t, .tm-seq-n { display: inline-block; width: 2.6em; text-align: center; }
+.tm-seq-key { width: 1.6em; text-align: left; }
+.tm-seq-t { font-size: 24px; color: var(--ak-number, var(--text)); }
+.tm-seq-n { font-size: 15px; color: var(--muted); }
+.tm-seq-more { color: var(--muted); }
+.tm-hop { position: absolute; height: 16px; margin-top: -16px; border: 2px solid #f778ba; border-bottom: none;
+          border-radius: 16px 16px 0 0; box-sizing: border-box; opacity: 0; transition: opacity 260ms; }
+.tm-hop.tm-shown { opacity: 1; }
+.tm-hop-label { position: absolute; left: 50%; top: -22px; transform: translateX(-50%); font-size: 15px;
+                font-weight: 650; color: #f778ba; white-space: nowrap; }
+@media (orientation: landscape) and (min-width: 700px) {
+  .tm-seq-t { font-size: 30px; }
+  .tm-seq-n { font-size: 18px; }
+  .tm-hop-label { font-size: 18px; top: -25px; }
+}

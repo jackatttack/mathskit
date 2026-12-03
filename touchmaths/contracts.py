@@ -63,6 +63,10 @@ STEPS = {
     'trace': ('a shape (F, Z, C) drawn over the figure, marks lit, the rule as caption',
               ('lines', 'caption'), ('points',)),
     'split': ('diagonals from one corner split a polygon into triangles', ('from', 'caption'), ('points',)),
+    'hops': ('hops between the terms of a sequence show the difference; the formula shows',
+             ('label', 'caption'), ('sequence',)),
+    'say': ('a caption after a board is solved, showing a tagged part of the statement (optional show)',
+            ('caption',), ()),
     'carry': ("the board's answer flies onto a side label, the chip for the next board",
               ('side', 'key', 'tex', 'caption'), ('points', 'sides')),
 }

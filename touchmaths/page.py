@@ -28,7 +28,7 @@ WEB = os.path.join(HERE, 'web')
 
 STYLES = ('stage.css',)
 # The stage core first, then the step kinds that register with it.
-SCRIPTS = ('stage.js', 'chips.js', 'figure.js', 'ratio.js', 'choose.js')
+SCRIPTS = ('stage.js', 'chips.js', 'figure.js', 'ratio.js', 'sequence.js', 'choose.js')
 
 _cached = None
 

@@ -323,6 +323,12 @@
       var on = parts.right.classList.toggle('tm-focus');
       parts.focus.textContent = on ? FOCUS_DONE : FOCUS_LABEL;
       parts.right.scrollTop = 0;
+      // The board has a new width and size (stage.css --tm-board): its line,
+      // shrunk to fit the column, fits again to the room it has now.
+      setTimeout(function () {
+        var board = boardOf(parts);
+        if (board && board.refit) { board.refit(); }
+      }, 0);
     }
     parts.focus.addEventListener('touchend', flip, false);
     parts.focus.addEventListener('click', flip, false);

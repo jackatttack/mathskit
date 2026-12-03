@@ -92,6 +92,13 @@ never a Python frame loop.
   function render(el, tex) {
     window.katex.render(tex, el, {displayMode: true, trust: true, strict: false,
                                   throwOnError: false});
+    fit(el);
+  }
+
+  // Shrink the drawn line to the room it has now, from its full size. Run
+  // again when the room changes (a host's focus view, a resize): a line
+  // shrunk for a narrow column otherwise stays small on a wide board.
+  function fit(el) {
     var maths = el.querySelector('.katex');
     if (!maths) { return; }
     maths.style.fontSize = '';
@@ -158,6 +165,12 @@ never a Python frame loop.
     this.build();
     this.draw(null);
   }
+
+  // Fit the live line to the board's width again (the host calls this
+  // when the board's room changes; a window resize does it by itself).
+  Board.prototype.refit = function () {
+    if (this.live && document.body.contains(this.el)) { fit(this.live); }
+  };
 
   // Draw TeX into the live line and colour each family of like terms.
   Board.prototype.show = function (tex) {
@@ -1230,6 +1243,16 @@ never a Python frame loop.
       }
     }
   }
+
+  // A resize changes every board's room: fit each line again.
+  var resizing = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizing);
+    resizing = setTimeout(function () {
+      var all = document.querySelectorAll('[data-ak-board]');
+      for (var i = 0; i < all.length; i++) { if (all[i].akBoard) { all[i].akBoard.refit(); } }
+    }, 150);
+  });
 
   new MutationObserver(wake).observe(document.documentElement, {childList: true, subtree: true});
   if (document.readyState !== 'loading') { wake(); }
