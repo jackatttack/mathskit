@@ -11,7 +11,8 @@ Adding a set: write its generator (a pure module that makes questions in
 the contracts.py shape, script included) and add an entry to SETS. No
 JavaScript, unless it needs a step kind the stage does not have yet.
 """
-from . import angles, contracts, facts, formulas, parallel, perimeter, polygons, pythagoras, trig, two_triangles
+from . import (angles, contracts, facts, formulas, nonright, parallel, perimeter, polygons, pythagoras, trig,
+               two_triangles)
 
 
 def perimeter_level(shape, setup):
@@ -44,6 +45,10 @@ def two_level(find):
 
 def trig_level(find):
     return lambda rng: trig.question(rng, find)
+
+
+def nonright_level(kind):
+    return lambda rng: nonright.question(rng, kind)
 
 
 def formula_level(keys, setup):
@@ -114,6 +119,10 @@ SETS = {
             (1, 'Find a side on top: sin 30\u00b0, cos 60\u00b0, tan 45\u00b0', trig_level('top')),
             (2, 'Find a side underneath', trig_level('under')),
             (3, 'Find a side: either', trig_level('either')),
+            (4, 'Cosine rule: the side across from 60\u00b0', nonright_level('cosine60')),
+            (5, 'Cosine rule: the side across from 120\u00b0', nonright_level('cosine120')),
+            (6, 'Area: \u00bdab sin C', nonright_level('area')),
+            (7, 'Area: find a side', nonright_level('area_side')),
         ],
     },
     'formulas': {

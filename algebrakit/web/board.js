@@ -16,6 +16,8 @@ Touch grammar (waves 1 and 2):
     tap a fraction          simplify it, showing the working: 27/9 becomes
                             (9 x 3)/(9 x 1), the 9s are struck out, then 3
     tap =                   swap the sides
+    tap while working shows skip to the result (simplifying, 7\u00b2 = 49,
+                            expanding, a number going in)
     drag a bracket's 3      expand: 3(x + 4) shows 3 x x + 3 x 4, then
       into the bracket      3x + 12
     drag a bracket's 3      divide both sides by 3 (when the bracket is
@@ -412,10 +414,37 @@ never a Python frame loop.
     return true;
   };
 
+  // --- Working that shows for a moment, and skipping it ---------------------
+  //
+  // While working shows (simplifying, expanding, a number going in) the
+  // board is busy and moves wait. Each pause is held here, so a tap on the
+  // board skips straight to the result (skip). 2026-12-03, Jack: the
+  // simplify and 7\u00b2 animations should be skippable.
+
+  Board.prototype.wait = function (ms, fn) {
+    var self = this;
+    var entry = {fn: fn};
+    entry.timer = setTimeout(function () {
+      if (self.pending === entry) { self.pending = null; }
+      fn();
+    }, ms);
+    this.pending = entry;
+  };
+
+  // Run every waiting pause now (one may start another: run those too).
+  Board.prototype.skip = function () {
+    for (var guard = 0; this.pending && guard < 10; guard++) {
+      var entry = this.pending;
+      this.pending = null;
+      clearTimeout(entry.timer);
+      entry.fn();
+    }
+  };
+
   // Simplifying shows its working before the answer: the fraction is
   // written as common factor times what is left, the common factors are
-  // struck out, then the simplified number flies into place. The board
-  // ignores touches until it is done.
+  // struck out, then the simplified number flies into place. Moves wait
+  // until it is done; a tap skips to the end.
   Board.prototype.simplifySlowly = function (move) {
     var steps = E.cancelSteps(this.eq, move.args[0]);
     if (!steps) { return this.play({kind: 'simplify', args: move.args, shown: true}); }
@@ -425,13 +454,13 @@ never a Python frame loop.
     this.drawPills();
     this.hush();
     this.show(E.tex(this.eq, steps[0]));
-    setTimeout(function () {
+    this.wait(CANCEL_STEP_MS, function () {
       self.show(E.tex(self.eq, steps[1]));
-      setTimeout(function () {
+      self.wait(CANCEL_STEP_MS, function () {
         self.busy = false;
         self.play({kind: 'simplify', args: move.args, shown: true});
-      }, CANCEL_STEP_MS);
-    }, CANCEL_STEP_MS);
+      });
+    });
     return true;
   };
 
@@ -449,10 +478,10 @@ never a Python frame loop.
     this.hush();
     this.busy = true;
     this.draw(result, working);
-    setTimeout(function () {
+    this.wait(EXPAND_STEP_MS, function () {
       self.busy = false;
       self.draw({effects: {}});
-    }, EXPAND_STEP_MS);
+    });
     return true;
   };
 
@@ -557,6 +586,7 @@ never a Python frame loop.
     // Fallback for a click the browser sends (a touch the page did not see).
     this.el.addEventListener('click', function (e) {
       if (Date.now() - (self.lastTouch || 0) < 700) { return; }
+      if (self.busy) { self.skip(); return; }
       self.tapAt(e.target);
     });
   };
@@ -593,7 +623,8 @@ never a Python frame loop.
   }
 
   Board.prototype.down = function (e) {
-    if (this.busy) { e.preventDefault(); return; }
+    // A touch while working shows skips to the result, and does nothing else.
+    if (this.busy) { e.preventDefault(); this.skip(); this.touch = null; this.lastTouch = Date.now(); return; }
     if (e.touches.length !== 1) { this.cancel(); return; }
     var touch = e.touches[0];
     // What is underneath a term (data-u: the 3 of x/3) drags like its
@@ -1152,6 +1183,16 @@ never a Python frame loop.
       if (found && E.simplify(this.eq, id).ok) {
         this.play({kind: 'simplify', args: [id]});
         return true;
+      }
+      // A second term tapped while one is picked: when the two may trade
+      // places (the same side, or the same bracket) they swap, 3b + 2a ->
+      // 2a + 3b; when they may not, the new one is picked instead.
+      if (found && this.selected !== null && this.selected !== id) {
+        var swap = {kind: 'reorder', args: [this.selected, id]};
+        if (E.play(this.eq, swap).ok) {
+          this.play(swap);
+          return true;
+        }
       }
       this.selected = this.selected === id ? null : id;
       this.hush();

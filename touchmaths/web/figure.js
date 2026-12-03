@@ -64,6 +64,9 @@
   var ANGLE_FURTHEST = 46;   // ...but no further: past this a label reads as anyone's, so it goes outside
   var OUTSIDE_GAP = 16;      // drawing units beyond the corner for a label that does not fit inside
   var OUTSIDE_FURTHEST = 120; // ...moved further out until clear, but never further than this
+  var FIT_TRIES = 4;         // redraws with more room when a label hangs off the figure
+  var FIT_MARGIN = 12;       // drawing units of room beyond what a hanging label needs
+  var REFIT_WAIT_MS = 200;   // after a resize, settle this long before checking the labels again
 
   var T = window.TouchStage;
   var kit = T.kit;
@@ -74,20 +77,93 @@
   }
 
   // ---- Drawing ------------------------------------------------------------------
-  function build(parts, q) {
+  // Draw the figure; when a label hangs off the figure's box (and so off the
+  // screen at a column's edge), draw it again with that much more room round
+  // the shape, so every label and its leader line stay together on screen.
+  function build(parts, q, before) {
+    var extra = [0, 0];
+    for (var attempt = 0; ; attempt++) {
+      drawFigure(parts, q, extra, before);
+      var over = overflow(parts);
+      if ((!over[0] && !over[1]) || attempt >= FIT_TRIES) { break; }
+      before = parts.figureEl.nextSibling;
+      parts.figureEl.parentNode.removeChild(parts.figureEl);
+      extra = [extra[0] + (over[0] ? over[0] + FIT_MARGIN : 0),
+               extra[1] + (over[1] ? over[1] + FIT_MARGIN : 0)];
+    }
+    watchFit(parts, q);
+  }
+
+  // The fit above is measured once, as the question is built. Two things
+  // can change the labels' size after that: KaTeX's fonts arriving (the
+  // labels were measured in a stand-in font) and the window settling to
+  // another width (labels keep their size while the figure shrinks). So
+  // the fit is checked again when the fonts are ready, after a resize,
+  // and just before the labels show (setup). Only while the question is
+  // still on its figure: a redraw then loses nothing but shown labels,
+  // which come back.
+  function refit(parts, q) {
+    if (!parts.figureEl || !parts.figureEl.parentNode) { return; }
+    if (parts.figureStep !== undefined && parts.stepsSeen > parts.figureStep) { return; }   // moved on
+    var over = overflow(parts);
+    if (!over[0] && !over[1]) { return; }
+    var shown = [];
+    for (var id in parts.labels) {
+      if (parts.labels.hasOwnProperty(id) && parts.labels[id].classList.contains('tm-shown')) { shown.push(id); }
+    }
+    var before = parts.figureEl.nextSibling;
+    parts.figureEl.parentNode.removeChild(parts.figureEl);
+    build(parts, q, before);
+    shown.forEach(function (id) { if (parts.labels[id]) { kit.show(parts.labels[id]); } });
+  }
+
+  function watchFit(parts, q) {
+    if (parts.fitWatched) { return; }
+    parts.fitWatched = true;
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(function () { refit(parts, q); });
+    }
+    var waiting = null;
+    function resized() {
+      if (!document.body.contains(parts.stage)) { window.removeEventListener('resize', resized); return; }
+      clearTimeout(waiting);
+      waiting = setTimeout(function () { refit(parts, q); }, REFIT_WAIT_MS);
+    }
+    window.addEventListener('resize', resized);
+  }
+
+  // How far (drawing units) the furthest label hangs off the figure's box,
+  // across and down; 0 when every label is inside.
+  function overflow(parts) {
+    var box = parts.nameLayer.getBoundingClientRect();
+    if (!box.width || !box.height) { return [0, 0]; }
+    var x = 0, y = 0;
+    for (var id in parts.labels) {
+      if (!parts.labels.hasOwnProperty(id)) { continue; }
+      var r = parts.labels[id].getBoundingClientRect();
+      if (!r.width) { continue; }
+      x = Math.max(x, box.left - r.left, r.right - box.right);
+      y = Math.max(y, box.top - r.top, r.bottom - box.bottom);
+    }
+    return [x > 1 ? x * parts.frame.width / box.width : 0, y > 1 ? y * parts.frame.height / box.height : 0];
+  }
+
+  function drawFigure(parts, q, extra, before) {
     parts.labels = {};       // label id (side or angle) -> label element
     parts.marks = {};        // label id -> its svg mark (a side's line, an angle's arc)
     parts.markClass = {};    // label id -> the mark's resting class
     parts.leaders = {};      // angle id -> the leader line of a label placed outside
     parts.geometry = {};
     parts.bars = [];
-    var figure = kit.make('div', 'tm-figure', parts.left || parts.stage);
+    var figure = kit.make('div', 'tm-figure');
+    (parts.left || parts.stage).insertBefore(figure, before || null);
+    parts.figureEl = figure;
     var xs = [], ys = [];
     q.points.forEach(function (p) { xs.push(p[0]); ys.push(p[1]); });
     // Room round the shape for labels: the question's own (pad: [x, y], for
     // short labels, so the shape fills more of the width), else by kind.
-    var padX = q.pad ? q.pad[0] : (q.angles ? PAD_ANGLES : PAD_X);
-    var padY = q.pad ? q.pad[1] : (q.angles ? PAD_ANGLES : PAD_Y);
+    var padX = (q.pad ? q.pad[0] : (q.angles ? PAD_ANGLES : PAD_X)) + extra[0];
+    var padY = (q.pad ? q.pad[1] : (q.angles ? PAD_ANGLES : PAD_Y)) + extra[1];
     var frame = {minX: Math.min.apply(null, xs) - padX, minY: Math.min.apply(null, ys) - padY,
                  width: Math.max.apply(null, xs) - Math.min.apply(null, xs) + 2 * padX,
                  height: Math.max.apply(null, ys) - Math.min.apply(null, ys) + 2 * padY};
@@ -373,8 +449,10 @@
     }
   }
 
-  // Clear the last step's colours and bars (the start of every step).
+  // Clear the last step's colours and bars (the start of every step). It
+  // also counts the steps begun, so refit knows when the figure has moved on.
   function clear(parts) {
+    parts.stepsSeen = (parts.stepsSeen || 0) + 1;
     for (var id in parts.marks) {
       if (!parts.marks.hasOwnProperty(id)) { continue; }
       mark(parts, id, '');
@@ -386,6 +464,8 @@
 
   // ---- The steps --------------------------------------------------------------------
   function setup(parts, q, quick, done) {
+    parts.figureStep = parts.stepsSeen;
+    refit(parts, q);   // the page has settled since the build: labels still on screen?
     var given = q.sides.filter(function (side) { return side.given && side.pieces.length; })
       .concat((q.angles || []).filter(function (angle) { return angle.given; }))
       .concat((q.exterior || []).filter(function (angle) { return angle.given; }));

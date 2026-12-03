@@ -624,6 +624,32 @@ check(E.substitute(twice, 'a', {n: 5, d: 1}).eq.left[0].n === 50, '2a\u00b2: no 
 var plain = E.make({left: [{n: 1, v: 'a', p: 1}], right: [{n: 9}]});
 check(!E.substitute(plain, 'a', {n: 5, d: 1}).eq.names, 'a letter not squared: put in at once');
 
+// Over a negative on a subject board, the minus goes into the top
+// (2026-12-03): 50 - 2x = y -> x = (50 - y)/2, not -(y - 50)/2.
+var minus = E.make({left: [{n: 50}, {n: -2, v: 'x'}], right: [{n: 1, v: 'y'}], subject: 'x'});
+var mn = moveAll(minus, [['across', function (e) { return [e.left[0].id]; }],
+                         ['divide', function (e) { return [e.left[0].id]; }]]);
+check(mn.ok && E.solved(mn.eq).value === '(50 \u2212 y)/2', '50 - 2x = y -> x = (50 - y)/2');
+var allPlus = E.make({left: [{n: -2, v: 'x'}], right: [{n: 1, v: 'y'}, {n: 4}], subject: 'x'});
+var ap = E.divide(allPlus, allPlus.left[0].id);
+check(ap.ok && E.solved(ap.eq).value === '\u2212(y + 4)/2', '-2x = y + 4 -> x = -(y + 4)/2 (nothing to make positive)');
+
+// The cosine rule (touchmaths): c\u00b2 = a\u00b2 + b\u00b2 - 2ab cos 60\u00b0, a = 3, b = 8.
+var cosNames = {z: {tex: '\\cos 60^{\\circ}', text: 'cos 60\u00b0'}}, cosValues = {z: {n: 1, d: 2}};
+var cosine = E.make({left: [{n: 1, v: 'c', p: 2}], right: [{n: 1, v: 'a', p: 2}, {n: 1, v: 'b', p: 2},
+                     {n: -2, l: {a: 1, b: 1, z: 1}}], names: cosNames, values: cosValues, positive: true});
+check(/2ab\\cos 60/.test(E.plainTex(cosine).replace(/[{}]/g, '')), 'written 2ab cos 60\u00b0');
+var cr = moveAll(cosine, [['substitute', function () { return ['a', {n: 3, d: 1}]; }],
+                          ['substitute', function () { return ['b', {n: 8, d: 1}]; }]]);
+check(cr.ok && !cr.eq.values.a && cr.eq.right[2].n === -48, 'a, b in at once (a is not only squared): -48 cos 60\u00b0');
+var crv = E.play(cr.eq, E.valueMove(cr.eq, cr.eq.right[2].id));
+check(crv.ok && crv.eq.right[2].n === -48 && crv.eq.right[2].d === 2, 'tap cos 60\u00b0: -48/2');
+var crDone = moveAll(crv.eq, [['simplify', function (e) { return [e.right[2].id]; }],
+                              ['collect', function (e) { return [e.right[1].id, e.right[0].id]; }],
+                              ['collect', function (e) { return [e.right[1].id, e.right[0].id]; }],
+                              ['root', function (e) { return [e.left[0].id]; }]]);
+check(crDone.ok && E.solved(crDone.eq).value === '7', 'c\u00b2 = 9 + 64 - 24 = 49, c = 7');
+
 // Loaded the way a page loads it (no module), the engine must publish
 // itself as AlgebraEngine. (2026-11-29: a function named root hid the
 // file's handle on window, and every board went blank.) Runs under node;

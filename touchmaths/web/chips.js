@@ -27,7 +27,9 @@
   var BRING_GAP_MS = 220;    // between chips
   var SNAP_MS = 240;         // a refused chip returning home
   var SETTLE_MS = 420;       // a dropped chip flying onto its letter and shrinking into it
-  var REACH = 28;            // CSS px round the board's line that still counts as on it
+  var REACH = 24;            // CSS px round the board's tray that still counts as on it
+  var WAIT_MS = 120;         // a chip let go while the board is still showing working tries again this often
+  var WAIT_TRIES = 25;       // ...this many times (3 s) before going home
 
   var kit = window.TouchStage.kit;
 
@@ -115,20 +117,29 @@
         parts.tray.classList.toggle('tm-target', over);
         glow(parts, item.chip.letter, over);
       },
-      drop: function (id) { dropped(parts, parts.chips[+id]); },
-      handleTapped: function () {}
+      // A drag that moved drops; a touch that did not move is a tap, which
+      // sends the chip to its letter (ekTouch calls handleTapped before drop).
+      drop: function (id, moved) { if (moved) { dropped(parts, parts.chips[+id]); } },
+      handleTapped: function (id) {
+        var item = parts.chips[+id];
+        if (item) { send(parts, item, false); }
+      }
     });
     watch(parts);
   }
 
-  // Is the middle of the chip over the board's line (with some reach)?
+  // Is the chip over the board? Anywhere on the board's tray counts (a chip
+  // has only one letter to go to), and any part of the chip, not just its
+  // middle, so a chip held by its edge still lands where the finger is.
+  // Both rects must be in one measure: the tray is never CSS-zoomed
+  // (stage.css --tm-board), since this WebKit gives rects inside a zoomed
+  // box in unzoomed units.
   function onBoard(parts, item) {
-    var board = parts.tray.querySelector('.ak-live');
-    if (!board) { return false; }
-    var r = board.getBoundingClientRect(), c = item.el.getBoundingClientRect();
-    var reach = REACH * (window.ekTouch ? window.ekTouch.measure(board).rect : 1);
-    var x = (c.left + c.right) / 2, y = (c.top + c.bottom) / 2;
-    return x > r.left - reach && x < r.right + reach && y > r.top - reach && y < r.bottom + reach;
+    if (!parts.tray.querySelector('.ak-board')) { return false; }
+    var r = parts.tray.getBoundingClientRect(), c = item.el.getBoundingClientRect();
+    var reach = REACH * (window.ekTouch ? window.ekTouch.measure(parts.tray).rect : 1);
+    return c.right > r.left - reach && c.left < r.right + reach &&
+           c.bottom > r.top - reach && c.top < r.bottom + reach;
   }
 
   // Where the letter sits on the board's line (its first appearance).
@@ -177,21 +188,45 @@
   function dropped(parts, item) {
     parts.tray.classList.remove('tm-target');
     glow(parts, item.chip.letter, false);
-    var board = kit.boardOf(parts);
-    var over = board && onBoard(parts, item);
-    var spot = over ? letterSpot(parts, item.chip.letter) : null;
-    if (!spot) {
-      if (over) { board.play(substitution(item)); }   // refused: the board says why
+    if (!kit.boardOf(parts) || !onBoard(parts, item)) {   // let go off the board: back home
       home(item, true);
+      refresh(parts);
+      return;
+    }
+    send(parts, item, true);
+  }
+
+  // The chip flies into its letter and the board substitutes (a drop or a
+  // tap). Where the letter has gone, the board says why and the chip goes home.
+  function send(parts, item, animateHome) {
+    var board = kit.boardOf(parts);
+    var spot = board ? letterSpot(parts, item.chip.letter) : null;
+    if (!board || item.used) { home(item, animateHome); return; }
+    if (!spot) {
+      board.play(substitution(item));   // refused: the board says why
+      home(item, animateHome);
       refresh(parts);
       return;
     }
     item.used = true;   // no second grab while it flies
     settle(item, spot, function () {
-      board.play(substitution(item));
-      home(item, false);
-      refresh(parts);
+      playWhenFree(board, substitution(item), 0, function () {
+        home(item, false);
+        refresh(parts);
+      });
     });
+  }
+
+  // The board ignores moves while it shows working (the last chip's 2 x 5
+  // holds about a second), so a quick second chip waits its turn instead
+  // of quietly going home.
+  function playWhenFree(board, move, tries, after) {
+    if (board.busy && tries < WAIT_TRIES) {
+      setTimeout(function () { playWhenFree(board, move, tries + 1, after); }, WAIT_MS);
+      return;
+    }
+    board.play(move);
+    after();
   }
 
   // ---- Following the board -------------------------------------------------------

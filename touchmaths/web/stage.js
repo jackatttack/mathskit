@@ -43,6 +43,8 @@
   var START_MS = 400;        // pause before the first step plays
   var TAP_SLOP = 12;         // px a finger may move and still count as a tap
   var HINT = 'Tap to continue ▸';
+  var AUTO_KINDS = ['chips'];  // steps that follow on with no tap: the chips come out with the board
+  var AUTO_PAUSE_MS = 250;   // rest before a step that follows on by itself
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var kinds = {};            // step kind -> {build, play, clear}
@@ -141,66 +143,74 @@
     return a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2;
   }
 
-  // A copy of fromEl flies over the stage to where toEl sits, then goes.
-  function fly(stage, fromEl, toEl, ms) {
-    if (rushing) { return; }   // a rushed step skips the flight; the landing shows at once
-    var box = stage.getBoundingClientRect();
-    var scale = stage.offsetWidth ? box.width / stage.offsetWidth : 1;
-    var a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect();
-    var copy = fromEl.cloneNode(true);
+  // Where flying copies ride: the question's own layer (stage.tmLayer, made
+  // in build), outside the two-column grid, so a copy is placed against a
+  // plain box, not a grid. origin is the layer's top-left on the page and
+  // scale the page's zoom, so pinch zoom is safe. Read afresh each frame.
+  function frame(stage) {
+    var layer = stage.tmLayer || stage;
+    var holder = stage.tmLayer ? layer.parentNode : stage;
+    var box = holder.getBoundingClientRect();
+    return {layer: layer, origin: layer.getBoundingClientRect(),
+            scale: holder.offsetWidth ? box.width / holder.offsetWidth : 1};
+  }
+
+  // A copy of el placed on the layer exactly over el (el stays where it is).
+  function placeCopy(stage, el) {
+    var f = frame(stage), a = el.getBoundingClientRect();
+    var copy = el.cloneNode(true);
     copy.classList.add('tm-flying');
-    copy.style.left = ((a.left - box.left) / scale) + 'px';
-    copy.style.top = ((a.top - box.top) / scale) + 'px';
+    copy.style.left = ((a.left - f.origin.left) / f.scale) + 'px';
+    copy.style.top = ((a.top - f.origin.top) / f.scale) + 'px';
     copy.style.transform = 'none';
     copy.style.webkitTransform = 'none';
     copy.style.transition = 'none';
-    stage.appendChild(copy);
-    void copy.offsetWidth;  // start the move from here
-    var move = 'translate(' + ((b.left - a.left) / scale) + 'px,' + ((b.top - a.top) / scale) + 'px)';
-    copy.style.transition = 'transform ' + ms + 'ms ease-in-out';
-    copy.style.webkitTransition = '-webkit-transform ' + ms + 'ms ease-in-out';
-    copy.style.transform = move;
-    copy.style.webkitTransform = move;
-    function gone() { if (copy.parentNode) { copy.parentNode.removeChild(copy); } }
-    var entry = hold(gone);
-    entry.timer = setTimeout(function () { release(entry); gone(); }, ms + 30);
+    copy.style.webkitTransition = 'none';
+    copy.style.transformOrigin = '0 0';
+    copy.style.webkitTransformOrigin = '0 0';
+    f.layer.appendChild(copy);
+    return {copy: copy, stage: stage, rect: a,
+            x: (a.left - f.origin.left) / f.scale, y: (a.top - f.origin.top) / f.scale};
+  }
+
+  function removeCopy(lifted) {
+    if (lifted.copy.parentNode) { lifted.copy.parentNode.removeChild(lifted.copy); }
+  }
+
+  // Move the copy t of the way to toEl, reading where toEl is now: a target
+  // still settling (a board laying out, its fonts arriving) is chased to
+  // where it ends up, not where it was when the flight began. With grow the
+  // copy scales to toEl's height, centred on it; else top-left onto top-left.
+  function chase(lifted, toEl, t, grow) {
+    var f = frame(lifted.stage), a = lifted.rect, b = toEl.getBoundingClientRect();
+    var size = grow && a.height ? b.height / a.height : 1;
+    var left = grow ? b.left + b.width / 2 - a.width * size / 2 : b.left;
+    var dx = (left - f.origin.left) / f.scale - lifted.x;
+    var dy = (b.top - f.origin.top) / f.scale - lifted.y;
+    var move = 'translate(' + (t * dx) + 'px,' + (t * dy) + 'px) scale(' + (1 + t * (size - 1)) + ')';
+    lifted.copy.style.transform = move;
+    lifted.copy.style.webkitTransform = move;
+  }
+
+  // A copy of fromEl flies over the stage to where toEl sits, then goes.
+  function fly(stage, fromEl, toEl, ms) {
+    if (rushing) { return; }   // a rushed step skips the flight; the landing shows at once
+    var lifted = placeCopy(stage, fromEl);
+    tween(ms, function (t) { chase(lifted, toEl, t, false); }, function () { removeCopy(lifted); });
   }
 
   // A copy of el lifted onto the stage, exactly over el (el stays where it is).
   function lift(stage, el) {
-    var box = stage.getBoundingClientRect();
-    var scale = stage.offsetWidth ? box.width / stage.offsetWidth : 1;
-    var a = el.getBoundingClientRect();
-    var copy = el.cloneNode(true);
-    copy.classList.add('tm-flying');
-    copy.style.left = ((a.left - box.left) / scale) + 'px';
-    copy.style.top = ((a.top - box.top) / scale) + 'px';
-    copy.style.width = (a.width / scale) + 'px';
-    copy.style.transformOrigin = '0 0';
-    copy.style.webkitTransformOrigin = '0 0';
-    copy.style.transition = 'none';
-    stage.appendChild(copy);
-    return {copy: copy, rect: a, scale: scale};
+    var lifted = placeCopy(stage, el);
+    lifted.copy.style.width = (lifted.rect.width / frame(stage).scale) + 'px';
+    return lifted;
   }
 
   // The lifted copy flies onto toEl and grows (or shrinks) to its height,
   // centred on it, then goes: the real thing is waiting underneath.
   function flyTo(lifted, toEl, ms) {
-    var copy = lifted.copy, a = lifted.rect, scale = lifted.scale;
-    function gone() { if (copy.parentNode) { copy.parentNode.removeChild(copy); } }
-    if (rushing || !toEl) { gone(); return; }
-    var b = toEl.getBoundingClientRect();
-    var grow = a.height ? b.height / a.height : 1;
-    var dx = (b.left + b.width / 2 - a.left - a.width * grow / 2) / scale;
-    var dy = (b.top - a.top) / scale;
-    void copy.offsetWidth;   // start the move from here
-    var move = 'translate(' + dx + 'px,' + dy + 'px) scale(' + grow + ')';
-    copy.style.transition = 'transform ' + ms + 'ms ease-in-out';
-    copy.style.webkitTransition = '-webkit-transform ' + ms + 'ms ease-in-out';
-    copy.style.transform = move;
-    copy.style.webkitTransform = move;
-    var entry = hold(gone);
-    entry.timer = setTimeout(function () { release(entry); gone(); }, ms + 30);
+    if (rushing || !toEl) { removeCopy(lifted); return; }
+    tween(ms, function (t) { chase(lifted, toEl, t, true); }, function () { removeCopy(lifted); });
   }
 
   // The board's live equation once board.js has drawn it, or null after a
@@ -274,8 +284,13 @@
   // a wide landscape one.
   function build(root, q, used) {
     root.innerHTML = '';
+    root.style.position = 'relative';   // the flying layer is placed against it
     var parts = {};
     parts.stage = make('div', 'tm-stage', root);
+    // Flying copies ride on their own layer over the question, outside the
+    // two-column grid (stage.css .tm-layer; frame() above).
+    parts.layer = make('div', 'tm-layer', root);
+    parts.stage.tmLayer = parts.layer;
     // A question with no figure (formulas) stacks even when wide: two
     // columns suit a big diagram beside the board, not words beside it.
     if (used.indexOf('figure') < 0) { parts.stage.classList.add('tm-stack'); }
@@ -336,13 +351,27 @@
     self.steps[self.done](self.parts, quick, function () {
       self.done += 1;
       self.busy = false;
-      // A step that waits on the board (solve) starts by itself, no tap.
+      // Some steps follow on with no tap: one that waits on the board
+      // (solve), and those in AUTO_KINDS, so the board comes straight up.
+      // Busy through the pause, so a tap now finishes the pause (rush)
+      // instead of starting a second step.
       var coming = self.q.script[self.done];
-      if (!quick && coming && kinds[coming.kind].auto) { self.next(false, after); return; }
+      if (!quick && coming && followsOn(coming.kind)) {
+        self.busy = true;
+        later(kinds[coming.kind].auto ? 0 : AUTO_PAUSE_MS, function () {
+          self.busy = false;
+          self.next(false, after);
+        });
+        return;
+      }
       if (!quick) { self.waitForNext(); }
       if (after) { after(); }
     });
   };
+
+  function followsOn(kind) {
+    return !!kinds[kind].auto || AUTO_KINDS.indexOf(kind) >= 0;
+  }
 
   Play.prototype.waitForNext = function () {
     var self = this;

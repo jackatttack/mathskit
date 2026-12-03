@@ -38,12 +38,20 @@ A question:
 import html
 
 # ---- Settings (editable) --------------------------------------------------
+SLOWING_SHARE = 0.35   # v = u + at questions where a is negative (slowing down)
 # Each formula: its text, a short name, and pick(rng) -> whole numbers for
 # every letter that fit the formula. Add one by adding an entry.
 
 
 def pick_suvat(rng):
-    u, a, t = rng.randint(0, 20), rng.randint(1, 6), rng.randint(1, 10)
+    """Speeding up, or now and then slowing down (a negative): u = 20,
+    a = -3, t = 4 gives v = 8, never below 0."""
+    t = rng.randint(1, 10)
+    if rng.random() < SLOWING_SHARE:
+        a = -rng.randint(1, 4)
+        u = rng.randint(-a * t, -a * t + 15)
+    else:
+        a, u = rng.randint(1, 6), rng.randint(0, 20)
     return {'u': u, 'a': a, 't': t, 'v': u + a * t}
 
 
@@ -70,7 +78,8 @@ def pick_triangle(rng):
 
 
 def pick_line(rng):
-    m, x, c = rng.choice([-4, -3, -2, 2, 3, 4, 5]), rng.randint(-5, 6), rng.randint(-10, 10)
+    # x is never 0: finding m when x = 0 has no answer (0 times m is 0).
+    m, x, c = rng.choice([-4, -3, -2, 2, 3, 4, 5]), rng.choice([n for n in range(-5, 7) if n]), rng.randint(-10, 10)
     return {'m': m, 'x': x, 'c': c, 'y': m * x + c}
 
 

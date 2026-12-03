@@ -11,8 +11,9 @@ Shapes:
     quadrilateral   four angles adding up to 360, not drawn accurately
 
 Each angle is a length-style expression in x (lengths.py): 2x + 10, x,
-50. At least two have x in them, so there is something to collect. x is
-whole, and every angle is a sensible size once x is known.
+50, and off the easy levels 120 - x and 2x - 10. At least two have x in
+them, and their x never cancel, so there is something to collect and
+solve. x is whole, and every angle is a sensible size once x is known.
 
 Beyond contracts.py, a question has:
     points          corners [x, y] in drawing units, y down, clockwise
@@ -36,6 +37,13 @@ COEFFICIENTS = (0, 1, 1, 2, 2, 3, 4)   # x in one angle (repeats weight the draw
 CONSTANTS = range(0, 61, 5)
 EASY_COEFFICIENTS = (0, 1, 1, 2, 3)
 EASY_CONSTANTS = range(0, 61, 10)
+# Negatives (not on easy levels): an angle that takes x away, 120 - x, and
+# one with a number taken off, 2x - 10.
+TAKE_AWAY_SHARE = 0.3
+TAKE_AWAY_COEFFICIENTS = (-1, -1, -2)
+TAKE_AWAY_CONSTANTS = range(60, 181, 10)
+MINUS_SHARE = 0.25
+MINUS_CONSTANTS = range(-30, 0, 5)
 TRIANGLE_RANGE = (20, 120)       # every triangle angle between these once x is known
 QUADRILATERAL_RANGE = (45, 160)
 
@@ -94,18 +102,34 @@ def pick_angles(rng, shape, easy=False):
     constants = EASY_CONSTANTS if easy else CONSTANTS
     while True:
         x = rng.choice(X_VALUES)
-        expressions = [lengths.make(rng.choice(coefficients), rng.choice(constants)) for _ in range(count - 1)]
+        expressions = [draw(rng, coefficients, constants, easy) for _ in range(count - 1)]
         values = [lengths.value(expression, {'x': x}) for expression in expressions]
         last = total - sum(values)
         coefficient = rng.choice(coefficients)
+        if not easy and rng.random() < TAKE_AWAY_SHARE:
+            coefficient = rng.choice(TAKE_AWAY_COEFFICIENTS)
         constant = last - coefficient * x
-        if constant < 0 or (easy and constant % 10):
+        # The last angle's number is whatever brings the total up: kind
+        # numbers on easy levels, and never below the smallest minus allowed.
+        if constant < (0 if easy else min(MINUS_CONSTANTS)) or (easy and constant % 10):
             continue
         expressions.append(lengths.make(coefficient, constant))
         values.append(last)
         with_x = sum(1 for expression in expressions if lengths.has_letter(expression))
-        if with_x >= 2 and all(low <= value <= high for value in values) and all(expressions):
+        x_total = sum(expression.get('x', 0) for expression in expressions)
+        if (with_x >= 2 and x_total and all(low <= value <= high for value in values) and
+                all(expressions)):
             return x, expressions
+
+
+def draw(rng, coefficients, constants, easy):
+    """One angle's expression: 2x + 10, or (not easy) 120 - x or 2x - 10."""
+    if not easy and rng.random() < TAKE_AWAY_SHARE:
+        return lengths.make(rng.choice(TAKE_AWAY_COEFFICIENTS), rng.choice(TAKE_AWAY_CONSTANTS))
+    coefficient = rng.choice(coefficients)
+    if not easy and coefficient > 0 and rng.random() < MINUS_SHARE:
+        return lengths.make(coefficient, rng.choice(MINUS_CONSTANTS))
+    return lengths.make(coefficient, rng.choice(constants))
 
 
 def triangle_points(values):

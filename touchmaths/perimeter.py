@@ -44,7 +44,9 @@ A question:
     answer          x for find_x; None for in_terms (the board judges it)
 
 Every side is positive at x_drawn, and an implied side always equals
-what its sources make (tests/smoke_perimeter.py checks both).
+what its sources make (tests/smoke_perimeter.py checks both). Some sides
+take x away (12 - 2x), so the perimeter's x can come out negative
+(40 - 2x = 28) but never cancels: there is always an x to find.
 """
 import html
 
@@ -57,6 +59,9 @@ X_VALUES = range(2, 10)          # x is one of these
 PART_COEFFICIENTS = (0, 1, 1, 2, 3)  # how many x in one part (repeats weight the draw)
 PART_CONSTANTS = range(-6, 9)    # the number added to it: negatives give 2x - 3;
                                  # part() keeps every side sensible
+TAKE_AWAY_SHARE = 0.3            # share of parts that take x away from a number: 12 - 2x
+TAKE_AWAY_COEFFICIENTS = (-1, -1, -2)
+TAKE_AWAY_CONSTANTS = range(8, 25)
 SMALLEST_PART = 2                # no part shorter than this once x is known
 LARGEST_PART = 14                # ...or longer than this
 
@@ -72,11 +77,14 @@ def question(rng, shape=None, setup=None):
         raise ValueError('No perimeter shape %r; try one of %s' % (shape, ', '.join(SHAPES)))
     if setup not in SETUPS:
         raise ValueError('No perimeter set up %r; try one of %s' % (setup, ', '.join(SETUPS)))
-    x = rng.choice(X_VALUES)
-    points, sides = BUILDERS[shape](rng, x)
-    whole = {}
-    for side in sides:
-        whole = lengths.add(whole, side['length'])
+    while True:
+        x = rng.choice(X_VALUES)
+        points, sides = BUILDERS[shape](rng, x)
+        whole = {}
+        for side in sides:
+            whole = lengths.add(whole, side['length'])
+        if lengths.has_letter(whole):
+            break   # with 12 - 2x about, the x can cancel out: nothing to solve, so draw again
 
     if setup == 'find_x':
         total = lengths.value(whole, {'x': x})
@@ -182,9 +190,13 @@ def leave_one_out(rng, by_id, total, parts):
 # ---- Pieces ------------------------------------------------------------------
 
 def part(rng, x):
-    """One random length that is a sensible size once x is known."""
+    """One random length that is a sensible size once x is known: 2x + 3,
+    2x - 3, or now and then x taken away from a number, 12 - 2x."""
     while True:
-        length = lengths.make(rng.choice(PART_COEFFICIENTS), rng.choice(PART_CONSTANTS))
+        if rng.random() < TAKE_AWAY_SHARE:
+            length = lengths.make(rng.choice(TAKE_AWAY_COEFFICIENTS), rng.choice(TAKE_AWAY_CONSTANTS))
+        else:
+            length = lengths.make(rng.choice(PART_COEFFICIENTS), rng.choice(PART_CONSTANTS))
         if length and SMALLEST_PART <= lengths.value(length, {'x': x}) <= LARGEST_PART:
             return length
 

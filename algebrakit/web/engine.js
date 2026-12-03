@@ -581,7 +581,17 @@ show for a moment before the result settles (3 x x + 3 x 4).
       effects.scaled = [other[0].id];
     } else {
       // A whole side over a letter is written as one fraction: (v - u)/a.
-      var group = {id: out.next++, kind: 'group', k: inverse(c), terms: other};
+      // Over a negative, the minus goes into the top when that leaves a
+      // term in front positive: y - 50 over -2 is (50 - y)/2, as a
+      // teacher writes it, not -(y - 50)/2. All positive stays -(y + 4)/2.
+      var k = inverse(c);
+      if (c.n < 0 && other.some(function (t) { return t.n < 0; })) {
+        other.forEach(function (t) { t.n = -t.n; });
+        other = other.filter(function (t) { return t.n > 0; })
+                     .concat(other.filter(function (t) { return t.n <= 0; }));
+        k = inverse(absolute(c));
+      }
+      var group = {id: out.next++, kind: 'group', k: k, terms: other};
       out[found.other] = [group];
       effects.gathered = [group.id];
     }

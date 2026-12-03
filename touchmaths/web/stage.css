@@ -43,6 +43,8 @@
 .tm-line .tm-piece { visibility: hidden; }
 .tm-line .tm-piece.tm-landed { visibility: visible; }
 .tm-flying { position: absolute; margin: 0; pointer-events: none; z-index: 20; }
+.tm-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible;
+            pointer-events: none; z-index: 30; }
 /* Formula questions and chips */
 .tm-statement [data-tm-formula] { display: inline-block; font-size: 26px; margin: 2px 0 8px; }
 .tm-chips { display: flex; flex-wrap: wrap; justify-content: center; margin: 4px 0; min-height: 52px; }
@@ -125,15 +127,33 @@
   .tm-caption { font-size: 22px; }
   .tm-hint { font-size: 16px; }
   .tm-chip { font-size: 26px; padding: 8px 18px; }
-  .tm-tray { zoom: 1.25; }      /* algebrakit's board reads zoom up the tree */
+  .tm-tray { --tm-board: 1.25; }
+  .tm-tray .tm-piece { font-size: 29px; }
 }
 /* Focus board: the board's side full screen until Done. */
 .tm-right.tm-focus { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 40;
                      overflow: auto; -webkit-overflow-scrolling: touch;
                      background: var(--card); padding: 18px 22px 40px; }
-.tm-right.tm-focus .tm-tray { zoom: 1.6; }
+.tm-right.tm-focus .tm-tray { --tm-board: 1.6; }
 .tm-right.tm-focus .tm-caption { font-size: 24px; }
 .tm-right.tm-focus .tm-chip { font-size: 28px; }
+/* The board's size: --tm-board scales algebrakit's sizes (board.css) by
+   font size, never by CSS zoom. This WebKit measures anything inside a
+   zoomed box in unzoomed units, so a zoomed tray put the board's rects
+   1.25 times off the chips and the statement: pieces landed small and
+   jumped, and chips missed the board (iPad, 2026-12-03). */
+.tm-tray { --tm-board: 1; }
+.tm-tray .ak-board { --ak-size: calc(34px * var(--tm-board)); }
+.tm-tray .ak-float { font-size: var(--ak-size); }
+.tm-tray .ak-power-float { font-size: calc(26px * var(--tm-board)); }
+.tm-tray .ak-line { font-size: calc(19px * var(--tm-board)); }
+.tm-tray .ak-line-op { font-size: calc(15px * var(--tm-board)); }
+.tm-tray .ak-line-go { font-size: calc(17px * var(--tm-board)); }
+.tm-tray .ak-note { font-size: calc(16px * var(--tm-board)); }
+.tm-tray .ak-solved .ak-note { font-size: calc(19px * var(--tm-board)); }
+.tm-tray .ak-pill, .tm-tray .ak-tool { font-size: calc(16px * var(--tm-board)); }
+.tm-tray .ak-under { font-size: calc(15px * var(--tm-board)); height: calc(26px * var(--tm-board)); }
+.tm-tray .tm-ratios { font-size: calc(28px * var(--tm-board)); }
 /* A board arriving: laid out but hidden while the question's piece flies
    onto it, then faded in under it (stage.js arrive). */
 .tm-tray .ak-board { transition: opacity 260ms; }

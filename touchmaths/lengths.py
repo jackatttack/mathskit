@@ -13,8 +13,8 @@ returns a new value and never changes its input.
                                [{tex: '2x', family: 'x1'},
                                 {tex: '+', family: 'op'},
                                 {tex: '1', family: ''}]
-    text(length)               '2x + 1' (TeX and algebrakit's reader both
-                               take it)
+    text(length)               '2x + 1', '12 - 2x' (TeX and algebrakit's
+                               reader both take it)
 
 family names match algebrakit's like-term families (x1 is x, x2 would be
 x squared), so a piece keeps its colour from the question to the board.
@@ -51,10 +51,14 @@ def has_letter(length):
 
 
 def ordered(length):
-    """(letter, amount) pairs: letters alphabetically, the number last."""
+    """(letter, amount) pairs: letters alphabetically, the number last;
+    but when every letter is taken away and the number is positive, the
+    number first, as it is written: 12 - 2x, not -2x + 12."""
     letters = sorted(key for key in length if key)
     pairs = [(key, length[key]) for key in letters]
     if '' in length:
+        if length[''] > 0 and pairs and all(amount < 0 for _, amount in pairs):
+            return [('', length[''])] + pairs
         pairs.append(('', length['']))
     return pairs
 
