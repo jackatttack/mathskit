@@ -7,8 +7,11 @@ toggles; pick any mix, All or None per set. Toggles flip on the page
 (web/choose.js) and report back with a message, so the page never redraws
 or jumps. The choice is kept between runs (.lab_choice.json beside this
 file). Lesson: the question, New
-question, Same again and Replay, and a line saying where questions are
-drawn from. New draws at random from the levels chosen; Same again draws
+question, Same again, Replay and Copy, and a line saying where questions
+are drawn from. Copy puts the question (statement and figure, colour coded,
+cropped to fit) on the clipboard as a picture, for GoodNotes: the page
+reports where its labels sit (TouchStage.snapshot), touchmaths/snapshot.py
+writes it as Typst and touchmaths/clipboard.py makes the PNG. New draws at random from the levels chosen; Same again draws
 a fresh question of the set and level on screen (for testing a change
 to one kind). A new set shows in Choose by itself.
 """
@@ -17,6 +20,7 @@ import json
 import os
 import random
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALGEBRAKIT = os.path.join(os.path.dirname(HERE), 'algebrakit')
@@ -32,7 +36,7 @@ import editorkit as ek  # noqa: E402
 from editorkit.web import cards, prose  # noqa: E402
 from editorkit.web import tiles as web_tiles  # noqa: E402
 
-from touchmaths import page as stage_page, sets  # noqa: E402
+from touchmaths import page as stage_page, sets, snapshot  # noqa: E402
 
 # ---- Settings (editable) --------------------------------------------------
 TITLE = 'touchmaths'
@@ -71,6 +75,7 @@ class Lab:
         self.choose = web_tiles.Cards(window, on_pick=lambda item: None, zoom_key=WINDOW_KEY + '-choose',
                                       extra_css=extras)
         self.choose.on_message('tm-picks', self.picks_sent)
+        self.lesson.on_message('tm-snapshot', self.snapshot_sent)
         self.rng = random.Random()
         self.chosen = load_choice()
         self.question = self.draw()
@@ -81,6 +86,9 @@ class Lab:
         return sets.make(set_id, level, self.rng)
 
     def lesson_picked(self, item):
+        if item == 'copy':
+            self.copy()
+            return
         if item == 'new':
             self.question = self.draw()
         elif item == 'again':
@@ -98,9 +106,11 @@ class Lab:
         title = sets.SETS[self.question['set']]['title']
         controls = ('<div class="ak-tools tm-controls"><span class="ak-pill" %s>New question</span>'
                     '<span class="ak-pill" %s>Same again</span>'
-                    '<span class="ak-pill" %s>Replay</span></div>'
+                    '<span class="ak-pill" %s>Replay</span>'
+                    '<span class="ak-pill" %s>Copy</span></div>'
+                    '<div class="tm-summary tm-copy-status"></div>'
                     '<div class="tm-summary">%s</div>' % (page.go('new'), page.go('again'), page.go('replay'),
-                                                         self.summary()))
+                                                         page.go('copy'), self.summary()))
         # Every draw differs (the tile skips a page it has already shown), so Replay replays.
         self.draws = getattr(self, 'draws', 0) + 1
         controls += '<span hidden data-tm-draw="%d"></span>' % self.draws
@@ -115,6 +125,34 @@ class Lab:
         return html.escape('%s · level %d: %s · from %d level%s chosen' % (
             sets.SETS[here[0]]['title'], here[1], labels.get(here, ''),
             len(self.chosen), '' if len(self.chosen) == 1 else 's'))
+
+    # ---- Copy: the question as a picture on the clipboard ------------------------------
+    def copy(self):
+        """Ask the page where its figure's labels sit; snapshot_sent does the rest."""
+        run = getattr(self.lesson, 'run', None)
+        if run is None:
+            self.say('Copy needs a newer Toolbox (the page cannot be asked)')
+            return
+        self.say('Copying\u2026')
+        run('window.TouchStage && window.TouchStage.snapshot()')
+
+    def snapshot_sent(self, data):
+        question = self.question
+        threading.Thread(target=self.make_copy, args=(question, data or {}), daemon=True).start()
+
+    def make_copy(self, question, figure):
+        """Off the UI thread: Typst through WebKit's engine, then the PNG."""
+        try:
+            from touchmaths import clipboard
+            width, height = clipboard.copy_typst(snapshot.question_typst(question, figure))
+            message = 'Copied \u2713 %d \u00d7 %d px: paste it into GoodNotes' % (width, height)
+        except Exception as error:  # say why on the page, keep the lab open
+            message = 'Could not copy: %s' % error
+        self.say(message)
+
+    def say(self, message):
+        from objc_util import on_main_thread
+        on_main_thread(lambda: self.lesson.patch('.tm-copy-status', html.escape(message)))()
 
     # ---- Choose ------------------------------------------------------------------
     def picks_sent(self, data):

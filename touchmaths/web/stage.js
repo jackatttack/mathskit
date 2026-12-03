@@ -543,7 +543,52 @@
     el.addEventListener('ak-solved', heard);
   }};
 
+  // ---- The question as drawn, for a copy (touchmaths/snapshot.py) -------------
+  // Where each figure label landed, as a box in drawing units, plus the
+  // figure's frame, its width on screen and the label font size (so the
+  // copy keeps labels the same size against the shape), and the leader
+  // lines of labels placed outside. Sent to Python as tm-snapshot.
+  function snapshot() {
+    var play = null;
+    for (var key in plays) {
+      if (plays.hasOwnProperty(key) && document.body.contains(plays[key].root)) { play = plays[key]; }
+    }
+    var out = {key: play ? play.key : null};
+    var parts = play ? play.parts : null;
+    if (parts && parts.frame && parts.nameLayer && parts.nameLayer.offsetWidth) {
+      var f = parts.frame, layer = parts.nameLayer, box = layer.getBoundingClientRect();
+      var units = function (x, y) {
+        return [f.minX + (x - box.left) / box.width * f.width, f.minY + (y - box.top) / box.height * f.height];
+      };
+      out.frame = {minX: f.minX, minY: f.minY, width: f.width, height: f.height};
+      out.widthPx = layer.offsetWidth;
+      out.labels = [];
+      for (var id in parts.labels) {
+        if (!parts.labels.hasOwnProperty(id)) { continue; }
+        var r = parts.labels[id].getBoundingClientRect();
+        if (!r.width) { continue; }
+        var a = units(r.left, r.top), b = units(r.right, r.bottom);
+        out.labels.push({id: id, box: [a[0], a[1], b[0], b[1]]});
+        var piece = parts.labels[id].querySelector('.tm-piece');
+        if (piece && !out.fontPx) { out.fontPx = parseFloat(window.getComputedStyle(piece).fontSize); }
+      }
+      out.leaders = [];
+      for (var lid in parts.leaders || {}) {
+        if (!parts.leaders.hasOwnProperty(lid)) { continue; }
+        var line = parts.leaders[lid].querySelector('line');
+        if (line) {
+          out.leaders.push({id: lid, line: ['x1', 'y1', 'x2', 'y2'].map(function (name) {
+            return parseFloat(line.getAttribute(name));
+          })});
+        }
+      }
+    }
+    if (window.ekSend) { window.ekSend('tm-snapshot', out); }
+    return out;
+  }
+
   window.TouchStage = {
+    snapshot: snapshot,
     step: function (kind, def) { kinds[kind] = def; },
     kit: {make: make, svg: svg, tex: tex, renderTex: renderTex, piece: piece, later: later,
           tween: tween, overlaps: overlaps, fly: fly, caption: caption, show: show, land: land,
