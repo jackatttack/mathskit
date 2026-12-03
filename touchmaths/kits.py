@@ -16,6 +16,8 @@ import sys
 SIBLING_ALGEBRAKIT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), 'algebrakit')
 SIBLING_WASMKIT = os.path.join(os.path.dirname(SIBLING_ALGEBRAKIT), 'wasmkit')
+# Where the iPad Kit puts it on the iPad (touchmaths itself lives in Mathskit there).
+HOME_WASMKIT = os.path.expanduser('~/Documents/projects/wasmkit')
 
 
 class MissingKit(RuntimeError):
@@ -39,18 +41,20 @@ def algebrakit():
 
 
 def typst():
-    """wasmkit's Typst module (an installed wasmkit first, then the sibling
-    project). Only Copy needs it, so it is found when asked for."""
+    """wasmkit's Typst module: an installed wasmkit first, then the sibling
+    project, then Documents/projects/wasmkit (where the iPad Kit puts it).
+    Only Copy needs it, so it is found when asked for."""
     try:
         from wasmkit import typst as found
         return found
     except ImportError:
         pass
-    if os.path.isdir(SIBLING_WASMKIT) and SIBLING_WASMKIT not in sys.path:
-        sys.path.append(SIBLING_WASMKIT)
+    for folder in (SIBLING_WASMKIT, HOME_WASMKIT):
+        if os.path.isdir(folder) and folder not in sys.path:
+            sys.path.append(folder)
     try:
         from wasmkit import typst as found
     except ImportError as error:
-        raise MissingKit('Copy needs wasmkit (its Typst engine): it does not import and is not at %s (%s)'
-                         % (SIBLING_WASMKIT, error))
+        raise MissingKit('Copy needs wasmkit (its Typst engine): it does not import and is not at %s or %s (%s)'
+                         % (SIBLING_WASMKIT, HOME_WASMKIT, error))
     return found
