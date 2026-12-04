@@ -33,6 +33,20 @@ Touch grammar (waves 1 and 2):
     drag one bracket of a   each of its terms multiplies the other:
       pair onto the other   (x + 2)(x + 3) -> x(x + 3) + 2(x + 3)
     tap a pair, expand      all four products at once: x x x + x x 3 + ...
+    tap a held number's     work out that power alone: 3\u00b2 \u00d7 5 -> 9 \u00d7 5
+      power (3\u00b2)          (a tap on the term or a \u00d7 does the power first)
+    drag (or tap) a minus   take it out as a -1 piece: -2x -> (-1) \u00d7 2x
+    tap a square root       square both sides, once the root is alone
+      (nothing in front)    (subject inside a root)
+    drag a square root      the \u221a comes off: let go away from it (or
+      alone on its side     across =) and both sides square, as pulling the
+                            2 off c\u00b2 roots them
+    drag a fraction's 10    across =: multiply both sides, the other side
+      (540/10)              in a bracket: 540 = 10(3x + 4)
+
+The target lights while a piece is held over it: green where like terms
+are collected (adding), purple where pieces multiply or divide together
+(multiplying held numbers, expanding, factorising).
 
 Carrying: a term being dragged sucks up every like term it passes close
 to (same side, or the same bracket): each fades, flies into the piece in
@@ -67,6 +81,8 @@ never a Python frame loop.
   var SNAP_DRIFT = 70;          // ...and no further than this (px) off the line towards it
   var UNDER_ZONE = 0.55;        // a drop this far below the line (in line heights) divides
   var CANCEL_STEP_MS = 1100;    // each step of a simplification: factor, then strike out
+  var LEFT_MS = 700;            // ...what is left (3/1) shown before it merges
+  var MERGE_MS = 650;           // ...the 1 and the line fading as the top comes down (board.css .ak-merging)
   var EXPAND_STEP_MS = 1100;    // how long 3 x x + 3 x 4 shows before 3x + 12
   var SMALLEST = 0.55;          // a long line shrinks to fit, but no smaller than this
   var HOME_MARGIN = 6;          // px round a piece's own spot: let go there and nothing happens
@@ -78,6 +94,15 @@ never a Python frame loop.
   var BOTTOM_ZONE = 0.55;       // a touch below this share of a fraction's height grabs its bottom
   var BOTTOM_FALL = 0.6;        // a fraction dragged down this steeply (fall over run) pulls its bottom
   var DEBUG_TOUCH = false;      // true: a red dot where the board measures the finger, and its offset
+  var THROUGH_START_MS = 250;   // multiplying through: a pause before the multiplier sets off
+  var THROUGH_STEP_MS = 650;    // ...then it flies into each term in turn, this long apart
+  var THROUGH_FLY_MS = 600;     // ...each flight this long
+  var THROUGH_DIM = 0.35;       // terms still waiting for it, this faint
+  // Moves that light their target green (adding like terms); every other
+  // move that lights one (multiply, expand, absorb, split, factorise) is
+  // multiplying or dividing pieces together and lights purple
+  // (board.css .ak-target-times). 2026-12-04: the colour says which rule.
+  var ADDING_MOVES = ['collect'];
 
   // Colours for families of like terms (editable). x and x squared keep
   // theirs everywhere; any other family (a, m, y\u00b2...) takes the next
@@ -430,6 +455,7 @@ never a Python frame loop.
       this.say(result.reason);
       return false;
     }
+    if (result.effects && result.effects.through) { return this.throughSlowly(result); }
     this.history.push({eq: this.eq, label: result.label});
     this.eq = result.eq;
     this.ahead = [];            // a new move from an earlier step: the old steps after it go
@@ -443,7 +469,7 @@ never a Python frame loop.
   //
   // While working shows (simplifying, expanding, a number going in) the
   // board is busy and moves wait. Each pause is held here, so a tap on the
-  // board skips straight to the result (skip). 2026-12-03, Jack: the
+  // board skips straight to the result (skip). 2026-12-03: the
   // simplify and 7\u00b2 animations should be skippable.
 
   Board.prototype.wait = function (ms, fn) {
@@ -478,12 +504,24 @@ never a Python frame loop.
     this.selected = null;
     this.drawPills();
     this.hush();
+    function finish() {
+      self.live.classList.remove('ak-merging');
+      self.busy = false;
+      self.play({kind: 'simplify', args: move.args, shown: true});
+    }
     this.show(E.tex(this.eq, steps[0]));
     this.wait(CANCEL_STEP_MS, function () {
       self.show(E.tex(self.eq, steps[1]));
       self.wait(CANCEL_STEP_MS, function () {
-        self.busy = false;
-        self.play({kind: 'simplify', args: move.args, shown: true});
+        if (!steps[2]) { finish(); return; }
+        // What is left, on its own (3/1); over 1 it merges into 3.
+        self.show(E.tex(self.eq, steps[2]));
+        self.wait(LEFT_MS, function () {
+          if (!steps.merge) { finish(); return; }
+          self.live.getBoundingClientRect();     // start the merge from where it is drawn
+          self.live.classList.add('ak-merging');
+          self.wait(MERGE_MS, finish);
+        });
       });
     });
     return true;
@@ -507,6 +545,43 @@ never a Python frame loop.
       self.busy = false;
       self.draw({effects: {}});
     });
+    return true;
+  };
+
+  // Multiplying through (a bottom dragged across a crowded side): the board
+  // settles, the terms that take the multiplier wait faint, and a copy of
+  // the bottom flies into each in turn, which then lights (2026-12-04:
+  // slower and more deliberate). A tap skips to the end.
+  Board.prototype.throughSlowly = function (result) {
+    var through = result.effects.through;
+    var bottoms = rectsOf(this.stage, 'u'), factors = rectsOf(this.stage, 'k');
+    var from = bottoms[through.from] || factors[through.from] || null;
+    var self = this;
+    this.history.push({eq: this.eq, label: result.label});
+    this.eq = result.eq;
+    this.ahead = [];
+    this.selected = null;
+    this.hush();
+    this.busy = true;
+    this.draw({effects: {freed: result.effects.freed || []}});
+    this.say(result.word, true);
+    var after = rectsOf(this.stage, 't');
+    var waiting = through.into.map(function (id) { return self.live.querySelector('[data-t="' + id + '"]'); });
+    waiting.forEach(function (el) { if (el) { el.style.opacity = String(THROUGH_DIM); } });
+    function land(i) {
+      if (i >= waiting.length) {
+        self.busy = false;
+        self.hush();
+        return;
+      }
+      if (from && after[through.into[i]]) { self.ghost(from, after[through.into[i]], THROUGH_FLY_MS); }
+      self.wait(THROUGH_STEP_MS, function () {
+        var el = waiting[i];
+        if (el) { el.style.opacity = ''; el.classList.add('ak-touched'); }
+        land(i + 1);
+      });
+    }
+    this.wait(THROUGH_START_MS, function () { land(0); });
     return true;
   };
 
@@ -574,7 +649,8 @@ never a Python frame loop.
     }, FLY_MS + 400);
   };
 
-  Board.prototype.ghost = function (from, into) {
+  Board.prototype.ghost = function (from, into, ms) {
+    ms = ms || FLY_MS;
     var g = document.createElement('div');
     g.className = 'ak-ghost katex';
     g.innerHTML = from.html;
@@ -582,14 +658,14 @@ never a Python frame loop.
     g.style.top = from.top + 'px';
     this.ghosts.appendChild(g);
     g.getBoundingClientRect();
-    g.style.transition = 'transform ' + FLY_MS + 'ms cubic-bezier(.2,.8,.2,1), opacity ' +
-                         FLY_MS + 'ms ease-in';
+    g.style.transition = 'transform ' + ms + 'ms cubic-bezier(.2,.8,.2,1), opacity ' +
+                         ms + 'ms ease-in';
     if (into) {
       g.style.transform = 'translate(' + (into.left - from.left) + 'px,' +
                           (into.top - from.top) + 'px) scale(0.6)';
     }
     g.style.opacity = '0';
-    setTimeout(function () { if (g.parentNode) { g.parentNode.removeChild(g); } }, FLY_MS + 50);
+    setTimeout(function () { if (g.parentNode) { g.parentNode.removeChild(g); } }, ms + 50);
   };
 
   // --- Touch ------------------------------------------------------------------
@@ -657,6 +733,31 @@ never a Python frame loop.
     // A held number (the 3 of 2 \u00d7 3w, touchmaths substituting) is a
     // piece of its own: onto another number of its term multiplies them,
     // across = divides both sides by it (E.multiply, divide 'held:i').
+    // A minus (data-s, a term outside brackets) is a piece of its own:
+    // pulled off its term it comes out as -1 (E.minus).
+    var minusSign = closest(e.target, 'data-s');
+    if (minusSign) {
+      this.touch = {
+        x: touch.clientX, y: touch.clientY, target: e.target, piece: minusSign, kind: 'minus',
+        id: +minusSign.getAttribute('data-s'),
+        dragging: false, measure: measure(this.stage), offset: anchor(touch, e.target)
+      };
+      e.preventDefault();
+      return;
+    }
+    // A square root alone on its side, ready to be squared, is grabbed as
+    // its \u221a from anywhere on it (2026-12-04: pull the root off as a
+    // square's 2 is pulled off). Dragged away or across =, both sides square.
+    var rootEl = closest(e.target, 'data-b');
+    var rootId = rootEl ? +rootEl.getAttribute('data-b') : null;
+    if (rootEl && E.play(this.eq, {kind: 'square', args: [rootId]}).ok) {
+      this.touch = {
+        x: touch.clientX, y: touch.clientY, target: e.target, piece: rootEl, kind: 'rootsign', id: rootId,
+        dragging: false, measure: measure(this.stage), offset: anchor(touch, e.target)
+      };
+      e.preventDefault();
+      return;
+    }
     var heldNumber = closest(e.target, 'data-m');
     if (heldNumber) {
       this.touch = {
@@ -748,13 +849,38 @@ never a Python frame loop.
   // bottom always has: across = multiplies both sides by it.
 
   Board.prototype.bottomFor = function (t, touch) {
+    var holder = t.piece;
     var bottom = t.piece.querySelector('[data-u]');
+    t.bottomKind = 'u';
+    if (!bottom) {
+      // A fraction with a bracket in it ((x - 3)/2, 2/(4 - x)): its bottom is
+      // the group's factor (data-k). The touch may be on a term inside its
+      // top, so look up through the pieces round it (2026-12-04: the
+      // bracket bottom was hard to grab).
+      for (var el = t.piece; el && el !== this.live; el = el.parentNode) {
+        var id = el.getAttribute && el.getAttribute('data-t');
+        var found = id ? E.find(this.eq, +id) : null;
+        if (found && !found.group && E.isGroup(found.term) && fractionGroup(found.term)) {
+          holder = el;
+          bottom = this.live.querySelector('[data-k="' + id + '"]');
+          t.bottomKind = 'k';
+          t.bottomId = +id;
+          break;
+        }
+      }
+    }
     if (!bottom || !bottom.getBoundingClientRect().width) { return; }
     t.bottom = bottom;
     if (t.offset[0] || t.offset[1]) { return; }
-    var r = t.piece.getBoundingClientRect();
+    var r = holder.getBoundingClientRect();
     t.pullingBottom = touch.clientY >= r.top + r.height * BOTTOM_ZONE;
   };
+
+  // A bracket written as a fraction: over a bracket, or over a number or letter.
+  function fractionGroup(group) {
+    if (group.under) { return true; }
+    return group.k.d > 1 || Object.keys(group.k.l || {}).some(function (v) { return group.k.l[v] < 0; });
+  }
 
   Board.prototype.pullsBottom = function (t, dx, dy) {
     if (!t.bottom) { return false; }
@@ -763,6 +889,12 @@ never a Python frame loop.
 
   // The drag becomes the bottom's own: the same as touching it directly.
   Board.prototype.takeBottom = function (t) {
+    if (t.bottomKind === 'k') {           // a fraction bracket's bottom: its factor
+      t.kind = 'factor';
+      t.piece = t.bottom;
+      t.id = t.bottomId;
+      return;
+    }
     t.kind = 'coefficient';
     t.part = 'bottom';
     t.piece = t.bottom;
@@ -797,6 +929,26 @@ never a Python frame loop.
     this.hush();
   };
 
+  // A root's \u221a lifted off it, the way a square's 2 is (liftPower): the
+  // float is the sign alone, and the root under it dims.
+  Board.prototype.liftRoot = function (t) {
+    t.dragging = true;
+    var r = t.piece.getBoundingClientRect();
+    var base = this.stage.getBoundingClientRect();
+    var f = document.createElement('div');
+    f.className = 'ak-float ak-power-float katex';
+    f.innerHTML = '<span class="mord">\u221a</span>';
+    f.style.left = (r.left - base.left) / t.measure.rect - 4 + 'px';
+    f.style.top = (r.top - base.top) / t.measure.rect - 6 + 'px';
+    f.style.color = window.getComputedStyle(t.piece).color;
+    this.stage.appendChild(f);
+    t.float = f;
+    t.home = r;
+    t.absorbed = [];
+    t.piece.classList.add('ak-lifted');
+    this.hush();
+  };
+
   // Which move letting the power go makes: none until the finger has
   // carried it POWER_PULL from where it went down.
   Board.prototype.powerDrop = function (t, x, y) {
@@ -812,7 +964,8 @@ never a Python frame loop.
     if (!t.dragging && Math.sqrt(dx * dx + dy * dy) < DRAG_START) { return; }
     e.preventDefault();
     if (!t.dragging) {
-      if (this.pullsPower(t, dx, dy)) { this.liftPower(t); }
+      if (t.kind === 'rootsign') { this.liftRoot(t); }
+      else if (this.pullsPower(t, dx, dy)) { this.liftPower(t); }
       else {
         if (this.pullsBottom(t, dx, dy)) { this.takeBottom(t); }
         this.lift(t);
@@ -842,7 +995,7 @@ never a Python frame loop.
   // Carrying: a dragged term passing over a like term in its place sucks
   // it up. The engine collects it into the carried term (which keeps its id)
   // in t.eq; the line only fades the piece, which flies into the finger.
-  // 2026-12-04 (Jack: too eager): only once the finger has travelled
+  // 2026-12-04 (too eager): only once the finger has travelled
   // CARRY_START from where it picked up (so a neighbour is not taken at the
   // first touch), and only a term the finger actually passes over.
   Board.prototype.carry = function (t, x, y, travelled) {
@@ -936,6 +1089,14 @@ never a Python frame loop.
   // Which move a drop at (x, y) would make, or null for no move.
   Board.prototype.dropAt = function (t, x, y) {
     if (t.kind === 'power') { return this.powerDrop(t, x, y); }
+    if (t.kind === 'rootsign') {           // the \u221a pulled far enough off: square both sides
+      var rx = x - (t.x + t.offset[0]), ry = y - (t.y + t.offset[1]);
+      return Math.sqrt(rx * rx + ry * ry) >= POWER_PULL ? {kind: 'square', args: [t.id]} : null;
+    }
+    if (t.kind === 'minus') {
+      var mx = x - (t.x + t.offset[0]), my = y - (t.y + t.offset[1]);
+      return Math.sqrt(mx * mx + my * my) >= POWER_PULL ? {kind: 'minus', args: [t.id]} : null;
+    }
     var found = E.find(this.eq, t.id);
     if (!found) { return null; }
     // Put back on its own spot: changed your mind, no move. (The spot is
@@ -1128,10 +1289,14 @@ never a Python frame loop.
     var float = this.touch.float;
     float.classList.toggle('ak-float-yes', !!(verdict && verdict.ok));
     float.classList.toggle('ak-float-no', !!(verdict && !verdict.ok));
-    var targets = this.live.querySelectorAll('.ak-target');
-    for (var i = 0; i < targets.length; i++) { targets[i].classList.remove('ak-target'); }
+    var targets = this.live.querySelectorAll('.ak-target, .ak-target-times');
+    for (var i = 0; i < targets.length; i++) { targets[i].classList.remove('ak-target', 'ak-target-times'); }
     var lit = null;
     if (move && verdict.ok && move.kind === 'collect') { lit = '[data-t="' + move.args[1] + '"]'; }
+    if (move && verdict.ok && move.kind === 'multiply') {
+      lit = move.args[2] === 0 ? '[data-c="' + move.args[0] + '"]'
+                               : '[data-m="' + move.args[0] + '"][data-mi="' + move.args[2] + '"]';
+    }
     if (move && verdict.ok && move.kind === 'expand') { lit = '[data-t="' + move.args[0] + '"]'; }
     if (move && verdict.ok && move.kind === 'split') {
       var pair = E.find(this.eq, move.args[0]).term.factors;
@@ -1144,7 +1309,8 @@ never a Python frame loop.
           : '[data-side="' + move.args[0] + '"]';
     }
     var lights = lit ? this.live.querySelectorAll(lit) : [];
-    for (var l = 0; l < lights.length; l++) { lights[l].classList.add('ak-target'); }
+    var look = move && ADDING_MOVES.indexOf(move.kind) >= 0 ? 'ak-target' : 'ak-target-times';
+    for (var l = 0; l < lights.length; l++) { lights[l].classList.add(look); }
     if (this.touch.under) {
       this.touch.under.classList.toggle('ak-under-on', !!(move && move.kind === 'divide'));
     }
@@ -1196,7 +1362,7 @@ never a Python frame loop.
   };
 
   // Where a carried term lands: in its place, at the spot the finger let
-  // go (2026-12-04, Jack: where the last piece lands was hard to predict;
+  // go (2026-12-04: where the last piece lands was hard to predict;
   // it stayed where it was picked up). The terms left in its list are
   // still drawn where they were, so the finger is placed among their
   // middles. Signs ride with the terms, so any order reads the same.
@@ -1254,12 +1420,36 @@ never a Python frame loop.
       this.play({kind: 'swap'});
       return true;
     }
-    // A tap on the \u00d7 between two held numbers multiplies those two.
+    // A tap on a minus takes it out as -1, as a drag does.
+    var minusSign = closest(target, 'data-s');
+    if (minusSign) {
+      this.play({kind: 'minus', args: [+minusSign.getAttribute('data-s')]});
+      return true;
+    }
+    // Powers are worked out before anything multiplies (2026-12-04:
+    // 3\u00b2 \u00d7 5 is 9 \u00d7 5 first). A tap on a held number with a power
+    // works out that one; a tap on a \u00d7 or the term works out the first.
+    var heldNumber = closest(target, 'data-m');
+    if (heldNumber && this.powerTap(+heldNumber.getAttribute('data-m'), +heldNumber.getAttribute('data-mi'))) {
+      return true;
+    }
+    // A tap on the \u00d7 between two held numbers multiplies those two (ma
+    // and mi, either side of it; older boards name only the one after).
     var sign = closest(target, 'data-mx');
     if (sign) {
-      var at = +sign.getAttribute('data-mi');
-      this.play({kind: 'multiply', args: [+sign.getAttribute('data-mx'), at - 1, at]});
+      var signId = +sign.getAttribute('data-mx');
+      var after = +sign.getAttribute('data-mi');
+      var beforeIt = sign.hasAttribute('data-ma') ? +sign.getAttribute('data-ma') : after - 1;
+      if (this.powerTap(signId, beforeIt) || this.powerTap(signId, after)) { return true; }
+      this.play({kind: 'multiply', args: [signId, beforeIt, after]});
       return true;
+    }
+    // A tap on a square root alone on its side squares both sides (the root
+    // is tagged data-b; 2026-12-04, changing the subject).
+    var rootEl = closest(target, 'data-b');
+    if (rootEl) {
+      var square = {kind: 'square', args: [+rootEl.getAttribute('data-b')]};
+      if (E.play(this.eq, square).ok) { this.play(square); return true; }
     }
     var term = closest(target, 'data-t');
     if (term) {
@@ -1271,8 +1461,9 @@ never a Python frame loop.
         this.play(value);
         return true;
       }
-      // Held numbers multiply on a tap: 2 \u00d7 3w becomes 6w.
+      // Held numbers multiply on a tap: 2 \u00d7 3w becomes 6w (a power first).
       if (found && E.held(found.term)) {
+        if (this.powerTap(id, E.firstPower(found.term))) { return true; }
         this.play({kind: 'multiply', args: [id]});
         return true;
       }
@@ -1304,6 +1495,16 @@ never a Python frame loop.
       return true;
     }
     return false;
+  };
+
+  // Work out held number index of term id when it has a power (3\u00b2 -> 9).
+  // True when it did.
+  Board.prototype.powerTap = function (id, index) {
+    if (!index) { return false; }
+    var move = {kind: 'power', args: [id, index]};
+    if (!E.play(this.eq, move).ok) { return false; }
+    this.play(move);
+    return true;
   };
 
   // --- Finding boards ---------------------------------------------------------

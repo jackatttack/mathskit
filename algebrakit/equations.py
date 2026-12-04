@@ -14,6 +14,8 @@ A shape is what a board starts from:
                                                        3(x + 4); kv 'x' makes x(x + 4)
                                                        (kl {'a': 1, 'b': 1} makes ab(...))
             + 'under': [term, ...]                     all over a bracket: (x + a)/(x + b)
+            + 'root': True                             k times the square root of its terms:
+                                                       2Q\u221a(l/g) (Q named \u03c0), \u221a(u^2 + 2as)
 
 One letter is always written v and p, more than one always l, so each
 value has one shape.
@@ -78,7 +80,7 @@ def term(n, v='', d=1, p=None, letters=None):
     return {'n': n, 'd': d, 'v': v, 'p': (p if p is not None else 1) if v else 0}
 
 
-def bracket(k, terms, kd=1, kv='', kp=0, kl=None, under=None):
+def bracket(k, terms, kd=1, kv='', kp=0, kl=None, under=None, root=False):
     """3(x + 4) is bracket(3, terms); ab(...) is bracket(1, terms, kl={'a': 1, 'b': 1});
     (x + a)/(x + b) is bracket(1, top terms, under=bottom terms)."""
     if kl is not None:
@@ -87,11 +89,15 @@ def bracket(k, terms, kd=1, kv='', kp=0, kl=None, under=None):
             made = {'k': k, 'kd': kd, 'kl': dict(sorted(kl.items())), 'terms': terms}
             if under:
                 made['under'] = under
+            if root:
+                made['root'] = True
             return made
         kv, kp = next(iter(kl.items())) if kl else ('', 0)
     made = {'k': k, 'kd': kd, 'kv': kv, 'kp': kp if kv else 0, 'terms': terms}
     if under:
         made['under'] = under
+    if root:
+        made['root'] = True
     return made
 
 
@@ -128,8 +134,8 @@ def read(source, letter='x', letters=None):
     letter."""
     allowed = letters or letter
     source = (source.replace('\u2212', '-').replace('\u00b2', '^2').replace(' ', '')
-              .replace('*', ''))
-    if source.count('=') > 1 or not re.fullmatch(r'[0-9%s+\-=()^/]+' % re.escape(allowed), source):
+              .replace('*', '').replace('sqrt', '\u221a'))
+    if source.count('=') > 1 or not re.fullmatch(r'[0-9%s+\-=()^/\u221a]+' % re.escape(allowed), source):
         return None
     try:
         parts = [Reader(part, allowed).side() for part in source.split('=')]
@@ -210,6 +216,24 @@ class Reader:
         self.take(')')
         return found
 
+    def root(self):
+        """\u221a(...) after its sign and factor: terms that may sit over a
+        number or letters (l/g, u^2 + 2as); no brackets inside yet."""
+        self.take('\u221a')
+        self.take('(')
+        found = []
+        while self.peek() and self.peek() != ')':
+            sign = self.sign(not found)
+            n, letters = self.monomial()
+            d, bottom, below = self.over()
+            if below:
+                raise Unreadable(self.text)       # a bracket under, inside a root: not yet
+            found.append(term(sign * n, d=d, letters=self.under(letters, bottom)))
+        if not found:
+            raise Unreadable(self.text)
+        self.take(')')
+        return found
+
     def over(self):
         """A /d after a term or bracket: x/3, (x + 5)/2, d/t, (v - u)/2a ->
         (d, {letter: power underneath}, None), or a bracket underneath:
@@ -235,6 +259,8 @@ class Reader:
 
     def item(self, first):
         sign = self.sign(first)
+        if self.peek() == '\u221a':
+            return bracket(sign, self.root(), root=True)
         if self.peek() == '(':
             first_bracket = self.inside()
             if self.peek() == '(':
@@ -242,6 +268,8 @@ class Reader:
             d, bottom, below = self.over()
             return bracket(sign, first_bracket, kd=d, kl=self.under({}, bottom), under=below)
         n, letters = self.monomial()
+        if self.peek() == '\u221a':                 # 2Q\u221a(l/g)
+            return bracket(sign * n, self.root(), kl=letters, root=True)
         if self.peek() == '(':
             inside = self.inside()
             if self.peek() == '(':
@@ -287,6 +315,10 @@ def mono_text(n, d, letters):
 
 
 def body_text(item):
+    if is_bracket(item) and item.get('root'):      # 2Q\u221a(l/g)
+        plain = abs(item['k']) == item.get('kd', 1) and not letters_of(item, 'k')
+        front = '' if plain else mono_text(item['k'], item.get('kd', 1), letters_of(item, 'k'))
+        return front + '\u221a(' + side_text(item['terms']) + ')'
     if is_bracket(item) and item.get('under'):    # (x + a)/(x + b), 4/(y - 1)
         plain = abs(item['k']) == item.get('kd', 1) and not letters_of(item, 'k')
         inside = side_text(item['terms'])

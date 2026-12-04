@@ -9,7 +9,9 @@ opens on it, Same again gives another like it, and New goes back to the
 pool. Toggles flip on the page
 (web/choose.js) and report back with a message, so the page never redraws
 or jumps. The choice is kept between runs (.lab_choice.json beside this
-file). Lesson: the question, New
+file). Tap a set's name to fold
+its levels away (kept in .lab_folds.json); a folded set says how many of
+its levels are on. Lesson: the question, New
 question, Same again, Replay and Copy, and a line saying where questions
 are drawn from. Copy puts the question (statement and figure, colour coded,
 cropped to fit) on the clipboard as a picture, for GoodNotes: the page
@@ -47,6 +49,7 @@ EMOJI = '\U0001f4d0'
 WINDOW_KEY = 'touchmaths-lab'
 CHOICE_FILE = os.path.join(HERE, '.lab_choice_v2.json')   # v2: levels renumbered (2026-12-04)
 FIRST_CHOICE = [('perimeter', 1)]     # what Lesson draws from before anything is chosen
+FOLD_FILE = os.path.join(HERE, '.lab_folds.json')   # the sets folded away on Choose
 
 
 # ---- The choice (gather, store) ---------------------------------------------------
@@ -70,6 +73,23 @@ def save_choice(chosen):
     os.replace(temporary, CHOICE_FILE)
 
 
+def load_folds():
+    """The set ids folded away last time (only those that still exist)."""
+    try:
+        with open(FOLD_FILE, encoding='utf-8') as handle:
+            kept = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return []
+    return [set_id for set_id in kept if set_id in sets.SETS]
+
+
+def save_folds(folded):
+    temporary = FOLD_FILE + '.tmp'
+    with open(temporary, 'w', encoding='utf-8') as handle:
+        json.dump(sorted(folded), handle)
+    os.replace(temporary, FOLD_FILE)
+
+
 class Lab:
     def __init__(self, window):
         extras = stage_page.page_extras()
@@ -79,6 +99,8 @@ class Lab:
                                       extra_css=extras)
         self.choose.on_message('tm-picks', self.picks_sent)
         self.choose.on_message('tm-grab', self.grab_sent)
+        self.choose.on_message('tm-folds', self.folds_sent)
+        self.folded = load_folds()
         self.window = window
         self.grabbed = False          # the question on screen was held for, not drawn
         self.lesson.on_message('tm-snapshot', self.snapshot_sent)
@@ -184,6 +206,11 @@ class Lab:
         else:
             self.lesson.patch('.tm-summary', self.summary())
 
+    def folds_sent(self, data):
+        """A set was folded or opened on the Choose page: keep which are folded."""
+        self.folded = [set_id for set_id in (data or {}).get('sets', []) if set_id in sets.SETS]
+        save_folds(self.folded)
+
     def grab_sent(self, data):
         """A level was held on the Choose page: play one question of it now."""
         set_id, _, level = str((data or {}).get('key', '')).partition(':')
@@ -199,7 +226,7 @@ class Lab:
         page = cards.Page()
         blocks = [prose.heading('Choose questions', 1),
                   '<p class="tm-summary">Tap a level to add it to the pool; Lesson draws from the pool '
-                  'at random. Hold a level to play one of it now.</p>'
+                  'at random. Hold a level to play one of it now. Tap a topic\'s name to fold it away.</p>'
                   '<div class="tm-choose-tools"><span class="tm-summary"><span data-tm-count>%d</span> chosen</span>'
                   '<span class="ak-tool tm-pick-clear" data-tm-pick-all="*" data-tm-value="off">Clear all</span>'
                   '</div>' % len(self.chosen)]
@@ -208,12 +235,16 @@ class Lab:
                             '%d \u00b7 %s</span>' % (' tm-on' if (set_id, level) in self.chosen else '',
                                                      set_id, level, set_id, level, html.escape(label))
                             for level, label in levels)
-            blocks.append('<div class="tm-set"><div class="tm-set-head">%s'
+            on = sum(1 for level, _ in levels if (set_id, level) in self.chosen)
+            blocks.append('<div class="tm-set%s"><div class="tm-set-head">'
+                          '<span class="tm-fold" data-tm-fold="%s">%s'
+                          '<span class="tm-set-count" data-tm-set-count="%s">%s</span></span>'
                           '<span class="tm-set-tools">'
                           '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="on">All</span>'
                           '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="off">None</span>'
                           '</span></div><div class="ak-tools tm-set-levels">%s</div></div>' % (
-                              html.escape(title), set_id, set_id, pills))
+                              ' tm-folded' if set_id in self.folded else '', set_id, html.escape(title), set_id,
+                              '%d on' % on if on else '', set_id, set_id, pills))
         page.prose(*blocks)
         self.choose.show(page)
 

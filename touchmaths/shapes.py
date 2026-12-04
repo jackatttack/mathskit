@@ -51,7 +51,8 @@ DEPTH = (0.5, 30)             # a cuboid's depth drawn: share of the width, angl
 DIAMETER_SHARE = 0.5          # share of circle questions that give the diameter
 UNIT = 'cm'
 LETTER_COLOURS = {'A': '#58a6ff', 'C': '#58a6ff', 'V': '#58a6ff', 'b': '#3fb950', 'h': '#d2a8ff',
-                  'r': '#3fb950', 'l': '#3fb950', 'w': '#f778ba'}
+                  'r': '#3fb950', 'l': '#3fb950', 'w': '#f778ba',
+                  'Q': '#f0883e'}   # π (board letter Q) in the number orange: it is a number
 
 # Labels sit on a side's outward side, to the left of a -> b on screen:
 # so a bottom edge runs right to left (figure.js, snapshot.py).
@@ -308,7 +309,10 @@ def coloured(tex, colours):
             end = at + 1
             while end < len(tex) and tex[end].isalpha():
                 end += 1
-            out.append(tex[at:end])
+            command = tex[at:end]
+            if command == '\\pi' and PI in colours:   # π takes its colour too (a command, not a letter)
+                command = '\\textcolor{%s}{\\pi}' % colours[PI]
+            out.append(command)
             at = end
             continue
         character = tex[at]

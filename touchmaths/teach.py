@@ -26,6 +26,11 @@ ask goes before a step of the script (the step it gives away):
                 stays hidden until it is answered (an ask's show)
     sequences   what each term goes up by, before the hops show it
     formulas    which letter we are finding, before the formula drops
+    equations   the first move (what comes off, gather the x terms, what a
+                bracket does, how a fraction clears, how x leaves a bottom)
+    subject     the first move for each kind of rearranging (undo last
+                first, clear the fraction, factorise out, multiply out the
+                bottom, square root, square both sides)
 """
 import html
 
@@ -273,7 +278,94 @@ def maths(tex):
     return '<span data-tex="%s"></span>' % html.escape(tex, quote=True)
 
 
-BY_TOPIC = {'shapes': shapes, 'perimeter': perimeter, 'angles': angles, 'facts': facts, 'parallel': parallel,
+# Solving equations: the first move, by kind (solving.py). (prompt, options
+# [(id, text, why)], right id, reveal). Ids are the moves.
+EQUATION_ASKS = {
+    'linear': ('To get x on its own, what comes off first?',
+               [('added', 'The number added on (or taken away)', None),
+                ('front', 'The number in front of x',
+                 'That works too, but then every term must be divided: take the added number off first.'),
+                ('none', 'Nothing: x is already alone', 'x has a number in front of it and one added on.')],
+               'added', 'The number added on: undo it on both sides, then divide.'),
+    'both_sides': ('There are x terms on both sides. What first?',
+                   [('gather', 'Get the x terms on one side', None),
+                    ('divide', 'Divide by the number in front of x',
+                     'With x on both sides there is no single number in front of x yet.'),
+                    ('numbers', 'Add the numbers', 'The numbers are on different sides: move one across first.')],
+                   'gather', 'Gather the x terms on one side, the numbers on the other.'),
+    'brackets': ('What does the number in front of a bracket do?',
+                 [('every', 'Multiplies every term inside', None),
+                  ('first', 'Multiplies the first term only', 'It multiplies everything inside, the number too.'),
+                  ('adds', 'Adds to every term', 'Written next to a bracket means times, not plus.')],
+                 'every', 'It multiplies every term inside: expand it.'),
+    'fraction': ('How do we clear a fraction?',
+                 [('times', 'Multiply every term by its bottom', None),
+                  ('divide', 'Divide every term by its bottom',
+                   'Dividing makes more fractions: multiplying by the bottom cancels it.'),
+                  ('take', 'Take its bottom away', 'Taking away does not undo dividing: multiplying does.')],
+                 'times', 'Multiply every term by its bottom, one bottom at a time, then cancel.'),
+    'under': ('x is in the bottom of a fraction. How do we free it?',
+              [('times', 'Multiply every term by the bracket', None),
+               ('divide', 'Divide by the bracket', 'Dividing puts the bracket under more: multiplying cancels it.'),
+               ('expand', 'Expand the bracket', 'Nothing multiplies that bracket: it divides, so there is nothing to expand.')],
+              'times', 'Multiply every term by the bracket: it cancels from the bottom.'),
+}
+EQUATION_ASK_OF = {'linear': 'linear', 'both_sides': 'both_sides', 'brackets': 'brackets',
+                   'one_fraction': 'fraction', 'fraction_eq': 'fraction', 'two_fraction': 'fraction',
+                   'under': 'under', 'under_plus': 'under'}
+
+
+# Changing the subject: the first move, by kind (subject.py). {s} is the subject.
+SUBJECT_ASKS = {
+    'steps': ('To get {s} on its own, what do we undo first?',
+              [('last', 'What was done to {s} last (the + or −)', None),
+               ('first', 'What was done to {s} first (the ×)',
+                'Undo in reverse: what happened to {s} last comes off first.'),
+               ('swap', 'Swap the sides', 'Swapping changes nothing: {s} still has company.')],
+              'last', 'Undo in reverse order: the last thing done to {s} comes off first.'),
+    'fractions': ('There is a fraction or a bracket. What first?',
+                  [('clear', 'Multiply by the bottom, or deal with the bracket', None),
+                   ('leave', 'Leave it and move the rest',
+                    'The fraction or bracket wraps {s}: clear it to reach {s}.'),
+                   ('root', 'Square root both sides', 'Nothing is squared here.')],
+                  'clear', 'Clear the fraction (multiply by its bottom) or the bracket first.'),
+    'twice': ('{s} appears twice. How do we get one {s}?',
+              [('factor', 'Gather the {s} terms, then take {s} out as a factor', None),
+               ('divide', 'Divide by {s}', 'Dividing by {s} cannot free it: {s} would still be in two places.'),
+               ('collect', 'Collect them like 3x + 2x',
+                'They are not like terms: they have other letters with them. Factorise instead.')],
+              'factor', 'Gather the {s} terms on one side, then factorise: {s}(...).'),
+    'bottom': ('{s} is in the bottom of a fraction. What first?',
+               [('times', 'Multiply both sides by the bottom', None),
+                ('divide', 'Divide both sides by the bottom', 'That puts the bottom under again: multiply to cancel it.'),
+                ('flip', 'Flip both sides over', 'That works only when each side is one fraction; multiplying always works.')],
+               'times', 'Multiply both sides by the bottom: it cancels, and {s} comes up.'),
+    'root': ('{s} is squared. How do we undo a square?',
+             [('root', 'Square root both sides (once {s}² is alone)', None),
+              ('half', 'Halve both sides', 'Squaring is not doubling: undo it with a square root.'),
+              ('square', 'Square both sides', 'That makes it {s} to the power 4: undo a square with a root.')],
+             'root', 'Get {s}² on its own, then square root both sides.'),
+    'inside': ('{s} is inside a square root. How do we free it?',
+               [('square', 'Get the root alone, then square both sides', None),
+                ('root', 'Square root both sides', 'That puts another root on: undo a root by squaring.'),
+                ('expand', 'Expand the root', 'A root does not expand: square it away.')],
+               'square', 'Get the square root on its own, then square both sides.'),
+}
+
+
+def subject(question):
+    s = coloured(question['target'], question.get('colours') or {})
+    prompt, options, right, reveal = SUBJECT_ASKS[question['kind']]
+    return [('drop', ask(prompt.format(s=s), [(o, text.format(s=s), why.format(s=s) if why else None)
+                                              for o, text, why in options], right, reveal.format(s=s)))]
+
+
+def equations(question):
+    prompt, options, right, reveal = EQUATION_ASKS[EQUATION_ASK_OF[question['kind']]]
+    return [('drop', ask(prompt, options, right, reveal))]
+
+
+BY_TOPIC = {'subject': subject, 'equation': equations, 'shapes': shapes, 'perimeter': perimeter, 'angles': angles, 'facts': facts, 'parallel': parallel,
             'polygons': polygons, 'pythagoras': pythagoras, 'trig': trig, 'cosine': cosine,
             'area': area, 'sequence': sequences, 'formula': formulas}
 

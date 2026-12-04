@@ -13,7 +13,12 @@
    ekSend('tm-grab', {key}) and Python plays one question of that level on
    the Lesson page. Pills have their own touch handling for that, in
    ekTouch.buttons' way: act on finger-up, a drift past SLOP is a scroll,
-   and the browser's click is the fallback, guarded for CLICK_GUARD ms. */
+   and the browser's click is the fallback, guarded for CLICK_GUARD ms.
+
+   Tapping a set's name (data-tm-fold="<set>") folds its levels away, or
+   opens them again (2026-12-04: easier to flick through many sets).
+   A folded set still shows how many of its levels are on (data-tm-set-count).
+   The page sends ekSend('tm-folds', {sets: [...]}) so the lab keeps them. */
 (function () {
   'use strict';
 
@@ -31,6 +36,12 @@
     var keys = chosen().map(function (pill) { return pill.getAttribute('data-tm-pick'); });
     var counts = document.querySelectorAll('[data-tm-count]');
     for (var i = 0; i < counts.length; i++) { counts[i].textContent = String(keys.length); }
+    var perSet = document.querySelectorAll('[data-tm-set-count]');
+    for (var j = 0; j < perSet.length; j++) {
+      var group = perSet[j].getAttribute('data-tm-set-count');
+      var on = chosen().filter(function (pill) { return pill.getAttribute('data-tm-group') === group; }).length;
+      perSet[j].textContent = on ? on + ' on' : '';
+    }
     if (window.ekSend) { window.ekSend('tm-picks', {keys: keys}); }
   }
 
@@ -92,6 +103,15 @@
   function attach() {
     if (!window.ekTouch) { setTimeout(attach, 100); return; }
     attachPills();
+    window.ekTouch.buttons('data-tm-fold', function (name) {
+      var block = name.parentNode;
+      while (block && !(block.classList && block.classList.contains('tm-set'))) { block = block.parentNode; }
+      if (!block) { return; }
+      block.classList.toggle('tm-folded');
+      var folded = Array.prototype.slice.call(document.querySelectorAll('.tm-set.tm-folded [data-tm-fold]'))
+        .map(function (el) { return el.getAttribute('data-tm-fold'); });
+      if (window.ekSend) { window.ekSend('tm-folds', {sets: folded}); }
+    });
     window.ekTouch.buttons('data-tm-pick-all', function (button) {
       var group = button.getAttribute('data-tm-pick-all');
       var on = button.getAttribute('data-tm-value') === 'on';

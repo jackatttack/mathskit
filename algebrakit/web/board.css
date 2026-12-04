@@ -26,10 +26,24 @@
 [data-f="g"] { color: var(--text); }
 .ak-live [data-t].ak-picked { background: var(--wash-strong); box-shadow: 0 0 0 2px var(--accent); }
 .ak-live .ak-target { background: var(--wash-strong); box-shadow: 0 0 0 2px #3fb950; }
+/* Purple: pieces multiplying or dividing together (held numbers, expanding,
+   factorising); green above is like terms adding (board.js ADDING_MOVES). */
+.ak-live .ak-target-times { background: var(--wash-strong); box-shadow: 0 0 0 2px #a371f7; border-radius: 8px; }
+/* A minus outside brackets is a piece (data-s): a wider touch target than its glyph. */
+.ak-live [data-s] { display: inline-block; cursor: pointer; padding: 4px 5px; margin: -4px -5px; }
+.ak-live [data-m], .ak-live [data-mx] { display: inline-block; cursor: pointer; }
 .ak-live .ak-lifted { opacity: 0.25; }
 .ak-live .ak-absorbed { opacity: 0.1; transition: opacity 200ms ease; }
 .ak-flip { animation: ak-flip 520ms ease; }
 .ak-touched { animation: ak-pulse 520ms ease; }
+/* A fraction left over 1 merging into its top (3/1 -> 3, board.js
+   simplifySlowly): the 1 rises, shrinks and fades, the line fades, the
+   top comes down. */
+.ak-live .ak-top, .ak-live .ak-one { display: inline-block; transition: transform 600ms ease, opacity 600ms ease; }
+.ak-live .ak-merge .frac-line { transition: opacity 450ms ease; }
+.ak-live.ak-merging .ak-one { opacity: 0; transform: translateY(-0.7em) scale(0.5); }
+.ak-live.ak-merging .ak-top { transform: translateY(0.55em); }
+.ak-live.ak-merging .ak-merge .frac-line { opacity: 0; }
 @keyframes ak-flip { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
 @keyframes ak-pulse { 0% { filter: none; } 40% { filter: brightness(1.6); } 100% { filter: none; } }
 

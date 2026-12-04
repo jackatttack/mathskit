@@ -50,6 +50,13 @@
   var TAP_SLOP = 12;         // px a finger may move and still count as a tap
   var HINT = 'Tap to continue ▸';
   var AUTO_KINDS = ['chips'];  // steps that follow on with no tap: the chips come out with the board
+  // The equation's flight onto the board (drop, board) follows on from the
+  // step that made it (an ask revealing the formula, SOH CAH TOA, the sides
+  // gathering): no tap between a formula appearing and it landing
+  // (2026-12-04). Only after a step that just shows the question does it
+  // wait for a tap, so there is time to read first.
+  var LANDS_BY_ITSELF = ['drop', 'board'];
+  var TAP_TO_LAND_AFTER = ['question', 'figure'];
   var AUTO_PAUSE_MS = 250;   // rest before a step that follows on by itself
   var BACK_LABEL = '\u25C2 Back', FORWARD_LABEL = 'Forward \u25B8';
   var PHASE_ORDER = ['setup', 'substitute', 'solve', 'check'];
@@ -349,6 +356,7 @@
     if (used.indexOf('figure') < 0) { parts.stage.classList.add('tm-stack'); }
     parts.left = make('div', 'tm-left', parts.stage);
     parts.right = make('div', 'tm-right', parts.stage);
+    parts.focusQuestion = make('div', 'tm-focus-toggle', parts.left);
     parts.statement = make('div', 'tm-statement', parts.left);
     parts.statement.innerHTML = q.statement;
     renderTex(parts.statement);
@@ -373,26 +381,35 @@
     return parts;
   }
 
-  // The focus layer: the board's side alone, full screen, until Done.
-  // A tap on its background still steps the question (it stays in the stage).
-  var FOCUS_LABEL = '\u2922 Focus board', FOCUS_DONE = '\u2715 Done';
+  // The focus layers: one side alone, full screen, until Done. Focus board
+  // (the board's side) and Focus question (the statement and figure up big,
+  // 2026-12-04). A tap on either's background still steps the question
+  // (each stays in the stage).
+  var FOCUS_BOARD = '\u2922 Focus board', FOCUS_QUESTION = '\u2922 Focus question', FOCUS_DONE = '\u2715 Done';
   function focusToggle(parts) {
-    parts.focus.textContent = FOCUS_LABEL;
+    focusSide(parts, parts.focus, parts.right, FOCUS_BOARD);
+    focusSide(parts, parts.focusQuestion, parts.left, FOCUS_QUESTION);
+  }
+
+  function focusSide(parts, toggle, side, label) {
+    toggle.textContent = label;
     function flip(event) {
       event.preventDefault();   // no click after the touch, and no step
       event.stopPropagation();
-      var on = parts.right.classList.toggle('tm-focus');
-      parts.focus.textContent = on ? FOCUS_DONE : FOCUS_LABEL;
-      parts.right.scrollTop = 0;
-      // The board has a new width and size (stage.css --tm-board): its line,
-      // shrunk to fit the column, fits again to the room it has now.
+      var on = side.classList.toggle('tm-focus');
+      toggle.textContent = on ? FOCUS_DONE : label;
+      side.scrollTop = 0;
+      // The side has a new width and size: the board's line, shrunk to fit
+      // the column, fits again to the room it has now, and the figure's
+      // labels are checked again (figure.js listens for resize).
       setTimeout(function () {
         var board = boardOf(parts);
         if (board && board.refit) { board.refit(); }
+        try { window.dispatchEvent(new Event('resize')); } catch (e) { /* old WebKit: labels stay */ }
       }, 0);
     }
-    parts.focus.addEventListener('touchend', flip, false);
-    parts.focus.addEventListener('click', flip, false);
+    toggle.addEventListener('touchend', flip, false);
+    toggle.addEventListener('click', flip, false);
   }
 
   function Play(root, q) {
@@ -436,7 +453,7 @@
       // Busy through the pause, so a tap now finishes the pause (rush)
       // instead of starting a second step.
       var coming = self.q.script[self.done];
-      if (!quick && coming && followsOn(coming.kind)) {
+      if (!quick && coming && followsOn(coming.kind, playing.kind)) {
         self.busy = true;
         later(kinds[coming.kind].auto ? 0 : AUTO_PAUSE_MS, function () {
           self.busy = false;
@@ -449,8 +466,10 @@
     });
   };
 
-  function followsOn(kind) {
-    return !!kinds[kind].auto || AUTO_KINDS.indexOf(kind) >= 0;
+  // Does a step of this kind play by itself after a step of kind before?
+  function followsOn(kind, before) {
+    if (kinds[kind].auto || AUTO_KINDS.indexOf(kind) >= 0) { return true; }
+    return LANDS_BY_ITSELF.indexOf(kind) >= 0 && !!before && TAP_TO_LAND_AFTER.indexOf(before) < 0;
   }
 
   Play.prototype.waitForNext = function () {
@@ -491,7 +510,7 @@
   Play.prototype.back = function () {
     var script = this.q.script;
     var target = Math.max(1, this.done - 1);
-    while (target > 1 && (followsOn(script[target].kind) || script[target - 1].kind === 'solve')) { target -= 1; }
+    while (target > 1 && (followsOn(script[target].kind, script[target - 1].kind) || script[target - 1].kind === 'solve')) { target -= 1; }
     this.dead = true;
     rush();
     var fresh = new Play(this.root, this.q);
@@ -559,7 +578,9 @@
     pictureTaps = true;
     document.addEventListener('touchstart', function (event) {
       var el = event.target;
-      while (el && el.classList && !el.classList.contains('tm-option')) { el = el.parentNode; }
+      // An option being answered, or a focus pill, is not a tap on the picture.
+      while (el && el.classList && !el.classList.contains('tm-option') &&
+             !el.classList.contains('tm-focus-toggle')) { el = el.parentNode; }
       touchedOption = !!(el && el.classList);
     }, true);
     window.ekTouch.buttons('data-tm-tap', function (node) {

@@ -74,6 +74,14 @@
                font-size: 18px; font-weight: 650; margin-bottom: 2px; }
 .tm-set-tools .ak-tool { margin-left: 6px; font-size: 14px; padding: 4px 10px; }
 .tm-set-levels { justify-content: flex-start; }
+/* Folding a topic (choose.js): tap its name. Folded, only the name shows,
+   with how many of its levels are on. */
+.tm-fold { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.tm-fold::before { content: '\25BE'; display: inline-block; width: 1.1em; color: var(--muted); font-size: 15px; }
+.tm-set.tm-folded .tm-fold::before { content: '\25B8'; }
+.tm-set.tm-folded .tm-set-levels { display: none; }
+.tm-set.tm-folded { margin: 4px 0 8px; }
+.tm-set-count { margin-left: 10px; font-size: 13px; font-weight: 600; color: var(--accent); }
 /* Tones: the roles of sides in a worked-out length (editable colours).
    Parts are 1 and 2, the whole is 3; equal sides share 1. */
 .tm-stage { --tm-tone-1: #2dd4bf; --tm-tone-2: #c084fc; --tm-tone-3: #facc15; }
@@ -141,6 +149,13 @@
 .tm-right.tm-focus .tm-tray { --tm-board: 1.6; }
 .tm-right.tm-focus .tm-caption { font-size: 24px; }
 .tm-right.tm-focus .tm-chip { font-size: 28px; }
+/* Focus question: the question's side (statement, figure) full screen until Done. */
+.tm-left.tm-focus { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 40;
+                    overflow: auto; -webkit-overflow-scrolling: touch;
+                    background: var(--card); padding: 18px 22px 40px; }
+.tm-left.tm-focus .tm-statement { font-size: 28px; }
+.tm-left.tm-focus .tm-figure { max-width: none; }
+.tm-left.tm-focus .tm-piece { font-size: 26px; }
 /* The board's size: --tm-board scales algebrakit's sizes (board.css) by
    font size, never by CSS zoom. This WebKit measures anything inside a
    zoomed box in unzoomed units, so a zoomed tray put the board's rects

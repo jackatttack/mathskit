@@ -14,7 +14,7 @@ the contracts.py shape, script included) and add an entry to SETS. No
 JavaScript, unless it needs a step kind the stage does not have yet.
 """
 from . import (angles, contracts, facts, formulas, shapes, nonright, parallel, perimeter, phases, polygons, pythagoras,
-               sequences, teach, trig, two_triangles, variety)
+               sequences, solving, subject, teach, trig, two_triangles, variety)
 
 
 def perimeter_level(shape, setup):
@@ -59,6 +59,14 @@ def sequence_level(kind):
 
 def shape_level(*kinds):
     return lambda rng: shapes.question(rng, rng.choice(kinds))
+
+
+def solving_level(kind):
+    return lambda rng: solving.question(rng, kind)
+
+
+def subject_level(kind):
+    return lambda rng: subject.question(rng, kind)
 
 
 def formula_level(keys, setup):
@@ -196,6 +204,30 @@ SETS = {
             (8, 'Brackets: find a letter', formula_level(formulas.BRACKET_KEYS, 'find')),
         ],
     },
+    'equations': {
+        'title': 'Solving equations',
+        'levels': [
+            (1, 'Linear: ax + b = c', solving_level('linear')),
+            (2, 'x on both sides', solving_level('both_sides')),
+            (3, 'Brackets', solving_level('brackets')),
+            (4, 'One fraction: x/3 + 2 = 5', solving_level('one_fraction')),
+            (5, 'Fraction equals fraction', solving_level('fraction_eq')),
+            (6, 'Two fractions: x/3 + (x - 3)/2 = 5', solving_level('two_fraction')),
+            (7, 'x underneath: 12/(x + 1) = 4', solving_level('under')),
+            (8, 'x underneath, and a fraction: 2/(4 - x) - 3/7 = 5', solving_level('under_plus')),
+        ],
+    },
+    'subject': {
+        'title': 'Changing the subject',
+        'levels': [
+            (1, 'One or two steps: v = u + at for t', subject_level('steps')),
+            (2, 'Fractions and brackets: A = bh/2 for h', subject_level('fractions')),
+            (3, 'The subject twice: factorise it out', subject_level('twice')),
+            (4, 'The subject in a bottom: y = (x + a)/(x + b)', subject_level('bottom')),
+            (5, 'Square-root answers: A = \u03c0r\u00b2 for r', subject_level('root')),
+            (6, 'Inside a root: T = 2\u03c0\u221a(l/g) for l', subject_level('inside')),
+        ],
+    },
     'shapes': {
         'title': 'Shapes and formulas',
         'levels': [
@@ -219,8 +251,8 @@ SETS = {
         ],
     },
 }
-ORDER = ('perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas', 'shapes',
-         'sequences')
+ORDER = ('equations', 'subject', 'perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas',
+         'shapes', 'sequences')
 
 
 def choices():

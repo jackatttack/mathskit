@@ -90,7 +90,12 @@ check(E.tex(E.make({left: [], right: [{n: 1}]})).indexOf('{0}') >= 0, 'empty sid
 
 // Simplifying shows its working: 15/3 -> (3 x 5)/(3 x 1) -> 3s cancelled
 var steps = E.cancelSteps(d.eq, nineteen);
-check(steps && steps.length === 2, 'two cancel steps');
+check(steps && steps.length === 3, 'three cancel steps: factored, struck out, what is left');
+check(steps.merge && E.tex(d.eq, steps[2]).indexOf('\\htmlClass{ak-one}{1}') >= 0 &&
+      E.tex(d.eq, steps[2]).indexOf('\\htmlClass{ak-top}{5}') >= 0, '15/3: 5/1 left, tagged to merge into 5');
+var sixFour = E.make({left: [{n: 1, v: 'x'}], right: [{n: 6, d: 4}]});
+var sf = E.cancelSteps(sixFour, sixFour.right[0].id);
+check(!sf.merge && E.tex(sixFour, sf[2]).indexOf('\\frac{3}{2}') >= 0, '6/4: 3/2 left, nothing to merge');
 check(E.tex(d.eq, steps[0]).indexOf('\\frac{3\\times 5}{3\\times 1}') >= 0, 'factored step');
 check(E.tex(d.eq, steps[1]).indexOf('\\cancel{3}') >= 0, 'cancel step strikes the 3s');
 check(E.cancelSteps(hd.eq, h.right[0].id) === null, 'no steps for 7/2');
@@ -237,7 +242,11 @@ var om = E.divide(over, over.left[0].id);
 check(om.ok && om.word === 'multiply both sides by 3' && E.solved(om.eq).value === '30', 'x/3 = 10 -> x = 30');
 var ob = E.make({left: [{k: 1, kd: 2, terms: [{n: 3, v: 'x'}, {n: -6}]}], right: [{n: 12}]});
 check(E.bodyText(ob.left[0]) === '(3x \u2212 6)/2', '(3x - 6)/2 in words');
-check(E.tex(ob).indexOf('\\htmlData{k=' + ob.left[0].id + '}{2}') >= 0, 'bracket over 2: the 2 draggable');
+check(E.tex(ob).indexOf('\\htmlData{k=' + ob.left[0].id + '}{\\htmlClass{ak-num}{2}}') >= 0, 'bracket over 2: the 2 draggable (in the number colour)');
+var nk = E.make({left: [{k: 3, terms: [{n: 1, v: 'x'}, {n: 4}]}], right: [{n: 21}]});
+check(E.tex(nk).indexOf('\\htmlClass{ak-num}{3}') >= 0, 'the number in front of a bracket in the number colour');
+var nkm = E.make({left: [{k: -2, terms: [{n: 1, v: 'x'}, {n: 4}]}], right: [{n: 21}]});
+check(E.tex(nkm).indexOf('\\htmlClass{ak-num}{-2}') >= 0, 'a leading minus coloured with its number');
 var obm = E.divide(ob, ob.left[0].id);
 check(obm.ok && side(obm.eq, 'left') === '3/1x -6/1' && side(obm.eq, 'right') === '24/1',
       '(3x - 6)/2 = 12 -> 3x - 6 = 24');
@@ -676,7 +685,7 @@ var tapped = E.play(named.eq, E.valueMove(named.eq, named.eq.left[0].id));
 check(tapped.ok && tapped.eq.left[0].n === 1 && tapped.eq.left[0].d === 2, 'then a tap puts 1/2 in');
 check(!E.play(eq, {kind: 'name', args: ['x', {tex: 'y'}]}).ok, 'name: an unnamed letter is refused');
 
-// Held numbers (2026-12-04, Jack: a number going in never multiplies by
+// Held numbers (2026-12-04: a number going in never multiplies by
 // itself; the student multiplies). A = lw, l = 2 then w = 3: 2 \u00d7 3.
 var area = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, l: {l: 1, w: 1}}]});
 var s1 = E.substitute(area, 'l', {n: 2, d: 1});
@@ -756,6 +765,150 @@ var plainSubject = E.make({left: [{n: 1, v: 's'}], right: [{n: 25}, {n: -1, v: '
 check(!!E.solved(plainSubject), 'without simplest, a subject board takes it as it stands');
 var sums = E.make({left: [{n: 1, v: 's'}], right: [{n: 17}, {n: -7}], subject: 's', goal: 'subject', simplest: true});
 check(!E.solved(sums), 's = 17 - 7 waits for the subtraction');
+
+// Deeper number interactions (2026-12-04, iPad feedback).
+// A power is worked out on its own: 3² × 5π -> 9 × 5π, then 45π.
+var cylP = E.substitute(E.substitute(cyl, 'r', {n: 3, d: 1}).eq, 'h', {n: 5, d: 1}).eq;
+var cylT = cylP.right[0];
+check(E.firstPower(cylT) === 1, 'the 3² is the first held number with a power');
+var nine = E.power(cylP, cylT.id, 1);
+check(nine.ok && nine.label === '3² = 9' && nine.eq.right[0].n === 9 && nine.eq.right[0].h.length === 1 &&
+      nine.eq.right[0].h[0].n === 5, '3² × 5π: tap the 3² -> 9 × 5π');
+check(!E.solved(nine.eq), '9 × 5π still to multiply');
+check(E.solved(E.multiply(nine.eq, cylT.id).eq).value === '45Q', 'then 45π');
+check(!E.power(nine.eq, cylT.id, 1).ok, 'no power left on the 5');
+check(E.available(cylP, cylT.id).some(function (m) { return m.kind === 'power'; }), 'power is offered');
+// A minus taken out as a -1 piece: -2x = 8 -> (-1) × 2x = 8.
+var mx = E.make({left: [{n: -2, v: 'x'}], right: [{n: 8}]});
+check(/htmlData\{s=1\}\{-\}/.test(E.tex(mx)), 'a minus outside brackets is its own piece (data-s)');
+var inBr = E.make({left: [{k: 2, terms: [{n: 1, v: 'x'}, {n: -3}]}], right: [{n: 8}]});
+check(!/htmlData\{s=/.test(E.tex(inBr)), 'a minus inside a bracket is not tagged');
+var mo = E.minus(mx, mx.left[0].id);
+var moT = mo.eq.left[0];
+check(mo.ok && moT.n === 2 && moT.h.length === 1 && moT.h[0].n === -1 && moT.h[0].lead,
+      'minus out: (-1) × 2x');
+check(mo.label === '−2x = (−1) × 2x', 'labelled −2x = (−1) × 2x');
+var moTex = E.tex(mo.eq);
+check(moTex.indexOf('(-1)') >= 0 && moTex.indexOf('(-1)') < moTex.indexOf('{c=1}{2}'), 'the -1 is written first');
+check(/mx=1, ma=1, mi=0/.test(moTex), 'its × names both neighbours: the -1 (1) and the 2 (0)');
+check(E.bodyText(moT) === '(−1) × 2x', 'in words: (−1) × 2x');
+check(!E.solved(mo.eq) && !E.collect(mo.eq, moT.id, moT.id).ok, 'held: nothing else until it is used');
+var moBack = E.multiply(mo.eq, moT.id);
+check(moBack.ok && moBack.eq.left[0].n === -2 && !moBack.eq.left[0].h, 'tap: multiplied back to -2x');
+var movPair = E.multiply(mo.eq, moT.id, 1, 0);
+check(movPair.ok && movPair.eq.left[0].n === -2 && movPair.label === '(−1) × 2 = −2', 'the × tapped: (−1) × 2 = −2');
+var moAcross = E.divide(mo.eq, moT.id, 'held:1');
+check(moAcross.ok && moAcross.eq.left[0].n === 2 && !moAcross.eq.left[0].h && moAcross.eq.right[0].n === -8 &&
+      moAcross.word === 'multiply both sides by −1', 'the -1 across =: 2x = -8');
+var mOne = E.minus(E.make({left: [{n: -1, v: 'x'}], right: [{n: 4}]}), 1);
+check(mOne.ok && mOne.eq.left[0].n === 1 && E.bodyText(mOne.eq.left[0]) === '(−1) × x', '-x -> (-1) × x');
+check(!E.minus(mx, mx.right[0].id).ok, 'no minus on 8');
+var twoTerms = E.make({left: [{n: 3, v: 'x'}, {n: -2}], right: [{n: 7}]});
+var mt = E.minus(twoTerms, twoTerms.left[1].id);
+check(mt.ok && E.bodyText(mt.eq.left[1]) === '(−1) × 2' && mt.eq.left[1].n === 2, '3x - 2 -> 3x + (-1) × 2');
+check(E.tex(mt.eq).indexOf('\\:+\\:') >= 0, 'and the sign in front reads +');
+check(/Multiply before you add/.test(E.collect(mt.eq, mt.eq.left[1].id, mt.eq.left[0].id).reason) ||
+      !E.collect(mt.eq, mt.eq.left[1].id, mt.eq.left[0].id).ok, 'held -1 waits to be multiplied');
+// A number fraction's bottom is a piece: 540/10 = 3x + 4, drag the 10 across.
+var frac = E.make({left: [{n: 540, d: 10}], right: [{n: 3, v: 'x'}, {n: 4}]});
+check(/\\frac\{540\}\{\\htmlData\{u=1\}\{10\}\}/.test(E.tex(frac)), '540/10: the 10 tagged data-u');
+var fr10 = E.divide(frac, frac.left[0].id, 'bottom');
+check(fr10.ok && side(fr10.eq, 'left') === '540/1' && E.bodyText(fr10.eq.right[0]) === '10(3x + 4)' &&
+      fr10.word === 'multiply both sides by 10', '540 = 10(3x + 4): the other side in a bracket');
+var frEx = E.expand(fr10.eq, fr10.eq.right[0].id);
+check(frEx.ok && side(frEx.eq, 'right') === '30/1x 40/1', 'then expand: 30x + 40');
+var frOne = E.make({left: [{n: 540, d: 10}], right: [{n: 3, v: 'x'}]});
+check(side(E.divide(frOne, 1, 'bottom').eq, 'right') === '30/1x', 'one term: 540 = 30x as before');
+var frDiv = E.make({left: [{n: 3, v: 'x'}], right: [{n: 12}, {n: 6}]});
+check(E.divide(frDiv, 1).eq.right.length === 2, 'a divide across still shares out term by term');
+
+// Multiplying through (fractional equations, 2026-12-04): one bottom at a
+// time, every term of both sides, nothing cancelled by itself.
+var ft = E.make({left: [{n: 1, d: 3, v: 'x'}, {k: 1, kd: 2, terms: [{n: 1, v: 'x'}, {n: -3}]}], right: [{n: 5}]});
+var by3 = E.divide(ft, ft.left[0].id, 'bottom');
+check(by3.ok && by3.label === '×3' && by3.word === 'multiply every term by 3', 'x/3 + (x - 3)/2 = 5: drag the 3 across');
+check(by3.eq.left[0].n === 1 && by3.eq.left[0].d === 1, 'x/3, its own 3 dragged: x (the bottom moved)');
+check(E.bodyText(by3.eq.left[1]) === '3(x − 3)/2', '(x - 3)/2 -> 3(x - 3)/2');
+check(E.bodyText(by3.eq.right[0]) === '3 × 5' && E.held(by3.eq.right[0]), '5 -> 3 × 5, held');
+var by2 = E.divide(by3.eq, ft.left[1].id, 'factor');
+check(by2.ok && by2.label === '\u00d72' && E.bodyText(by2.eq.left[1]) === '3(x \u2212 3)' &&
+      E.bodyText(by2.eq.left[0]) === '2 \u00d7 x' && by2.eq.right[0].h.length === 2,
+      'then the 2 of 3(x - 3)/2: it cancels its own 2, the others take it');
+var other6 = E.divide(E.make({left: [{n: 1, d: 3, v: 'x'}, {n: 1, d: 6, v: 'x'}], right: [{n: 6}]}), 1, 'bottom');
+check(other6.eq.left[1].n === 3 && other6.eq.left[1].d === 6 && E.simplify(other6.eq, 2).ok, 'another fraction keeps it to cancel: 3x/6');
+var one = E.make({left: [{n: 1, d: 6, v: 'x'}, {n: -1}], right: [{n: 1}]});
+var one6 = E.divide(one, one.left[0].id, 'bottom');
+check(E.bodyText(one6.eq.right[0]) === '6 × 1' && /\{6\}.*\\times.*\{1\}/.test(E.tex(one6.eq).split('eq=1')[1]),
+      'a 1 keeps its 1: 6 × 1, not a 6 that will not multiply');
+check(E.multiply(one6.eq, one.right[0].id).ok && E.multiply(one6.eq, one.right[0].id).eq.right[0].n === 6, '6 × 1 = 6');
+var lone = E.make({left: [{n: 1, d: 3, v: 'x'}, {n: 1, d: 6, v: 'x'}], right: [{n: 6}]});
+var l3 = E.divide(lone, lone.left[0].id, 'bottom');
+check(E.bodyText(l3.eq.left[0]) === 'x' && E.bodyText(E.simplify(l3.eq, lone.left[1].id).eq.left[1]) === 'x/2',
+      'x/3 + x/6, the 3: x + 3x/6, then 3x/6 cancels to x/2');
+var heldX = E.make({left: [{n: 1, v: 'x'}, {n: 1, d: 2, v: 'x'}], right: [{n: 9}]});
+var hx = E.divide(heldX, heldX.left[1].id, 'bottom');
+check(E.bodyText(hx.eq.left[0]) === '2 × x' && /\\times x/.test(E.tex(hx.eq)), 'x -> 2 × x, written with its ×');
+check(E.multiply(hx.eq, heldX.left[0].id).ok && E.bodyText(E.multiply(hx.eq, heldX.left[0].id).eq.left[0]) === '2x',
+      'and it multiplies to 2x');
+// A fraction's bottom alone still works as before; with its top left it cancels next.
+var alone = E.make({left: [{k: 3, kd: 2, terms: [{n: 1, v: 'x'}, {n: -3}]}], right: [{n: 6}]});
+var a2 = E.divide(alone, alone.left[0].id, 'factor');
+check(a2.ok && E.bodyText(a2.eq.left[0]) === '6(x − 3)/2' && side(a2.eq, 'right') === '12/1',
+      '3(x - 3)/2 = 6: the 2 across -> 6(x - 3)/2 = 12');
+check(E.bodyText(E.divide(alone, alone.left[0].id).eq.left[0]) === 'x' ||
+      E.divide(alone, alone.left[0].id).eq.left.length === 2, 'the whole factor across still opens the bracket');
+// A bracket underneath: 2/(4 - x) - 3/7 = 5 times (4 - x).
+var und = E.make({left: [{k: 1, terms: [{n: 2}], under: [{n: 4}, {n: -1, v: 'x'}]}, {n: -3, d: 7}], right: [{n: 5}]});
+var ub = E.divide(und, und.left[0].id);
+check(ub.ok && ub.word === 'multiply every term by (4 − x)', 'the bracket across, with company: every term');
+check(E.bodyText(ub.eq.left[0]) === '2' && E.bodyText(ub.eq.left[1]) === '3(4 − x)/7' && ub.eq.left[1].k.n === -3 &&
+      E.bodyText(ub.eq.right[0]) === '5(4 − x)', '2 - 3(4 - x)/7 = 5(4 - x)');
+var u7 = E.divide(ub.eq, ub.eq.left[1].id, 'factor');
+check(u7.ok && u7.eq.left[0].h[0].n === 7 && E.bodyText(u7.eq.left[1]) === '3(4 \u2212 x)' && u7.eq.left[1].k.n === -3 &&
+      E.bodyText(u7.eq.right[0]) === '35(4 \u2212 x)', 'then the 7: 7 \u00d7 2 - 3(4 - x) = 35(4 - x)');
+check(/htmlData\{f=n\}\{4\}/.test(E.tex(und)) && /htmlData\{f=x1\}/.test(E.tex(und).split('k=1')[1]),
+      'the bracket underneath keeps its colours');
+check(E.tex(ub.eq).indexOf('\\htmlClass{ak-num}{3}\\left(') >= 0 && E.tex(ub.eq).indexOf('\\htmlClass{ak-num}{7}') >= 0,
+      'a fraction bracket\'s number in front and its number bottom in the number colour');
+check(ub.effects.through && ub.effects.through.into.length === 2, 'through: which terms took the multiplier, for the board');
+var two = E.make({left: [{k: 1, terms: [{n: 2}], under: [{n: 1, v: 'x'}, {n: 1}]}, {k: 1, terms: [{n: 1}], under: [{n: 1, v: 'x'}]}],
+                  right: [{n: 1}]});
+check(!E.divide(two, two.left[0].id).ok, 'two bracket bottoms: one at a time, refused for now');
+var heldIn = E.substitute(E.make({left: [{k: 1, terms: [{n: 2}], under: [{n: 1, v: 'x'}, {n: 1}]}, {n: 1, v: 'a'}],
+                                  right: [{n: 3, v: 'a'}]}), 'a', {n: 2, d: 1}).eq;
+check(/Multiply/.test(E.divide(heldIn, heldIn.left[0].id).reason || 'Multiply'), 'a held number waits to be multiplied first');
+
+// Changing the subject with roots (2026-12-04).
+var PIs = {Q: {tex: '\\pi', text: 'π', constant: true}};
+var circleR = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, l: {Q: 1, r: 2}}], subject: 'r', positive: true, names: PIs, values: {}});
+var cr1 = E.divide(E.swap(circleR).eq, circleR.right[0].id, 'top');
+check(cr1.ok && E.bodyText(cr1.eq.right[0]) === 'A/Q', 'A = πr²: r² = A/π');
+var cr2 = E.root(cr1.eq, cr1.eq.left[0].id);
+check(cr2.ok && E.bodyText(cr2.eq.left[0]) === 'r' && E.bodyText(cr2.eq.right[0]) === '√(A/Q)' && cr2.eq.right[0].root,
+      'square root a whole side: r = √(A/π)');
+check(E.solved(cr2.eq) && E.solved(cr2.eq).value === '√(A/Q)' && /\\sqrt\{/.test(E.solved(cr2.eq).tex), 'solved, drawn with a root');
+check(!E.root(E.make({left: [{n: 2, v: 'r', p: 2}], right: [{n: 1, v: 'A'}], subject: 'r', positive: true}), 1).ok,
+      '2r² = A: get r² alone first');
+check(!E.root(E.make({left: [{n: 1, v: 'r', p: 2}], right: [{n: 1, v: 'A'}, {n: 1, v: 'r'}], subject: 'r', positive: true}), 1).ok,
+      'r on both sides: no root');
+var pend = E.make({left: [{n: 1, v: 'T'}], right: [{k: 2, kv: 'Q', terms: [{n: 1, l: {l: 1, g: -1}}], root: true}],
+                   subject: 'l', positive: true, names: PIs, values: {}});
+check(E.bodyText(pend.right[0]) === '2Q√(l/g)' && /\\sqrt\{/.test(E.tex(pend)), 'T = 2π√(l/g) drawn with its root');
+check(!E.expand(pend, pend.right[0].id).ok, 'a root does not expand');
+var p1 = E.divide(E.swap(pend).eq, pend.right[0].id);
+check(p1.ok && p1.eq.left[0].root && E.bodyText(p1.eq.left[0]) === '√(l/g)' && E.bodyText(p1.eq.right[0]) === 'T/2Q',
+      'divide by 2π: the root stays, alone');
+check(!E.square(E.swap(pend).eq, pend.right[0].id).ok, 'square refused while 2π is in front');
+var p2 = E.square(p1.eq, p1.eq.left[0].id);
+check(p2.ok && E.bodyText(p2.eq.left[0]) === 'l/g' && E.bodyText(p2.eq.right[0]) === 'T²/4Q²', 'square both sides: l/g = T²/4π²');
+check(E.available(p1.eq, p1.eq.left[0].id).some(function (m) { return m.kind === 'square'; }), 'square is offered');
+var vel = E.make({left: [{n: 1, v: 'v'}], right: [{k: 1, terms: [{n: 1, v: 'u', p: 2}, {n: 2, l: {a: 1, s: 1}}], root: true}],
+                  subject: 's', positive: true});
+var v2 = E.square(E.swap(vel).eq, vel.right[0].id);
+check(v2.ok && side(v2.eq, 'left') === '1/1u2 2/1as' && side(v2.eq, 'right') === '1/1v2', 'v = √(u² + 2as): u² + 2as = v²');
+var twoSide = E.make({left: [{k: 1, terms: [{n: 1, v: 'x'}], root: true}], right: [{n: 1, v: 'y'}, {n: 1}], subject: 'x'});
+var ts = E.square(twoSide, twoSide.left[0].id);
+check(ts.ok && E.isProduct(ts.eq.right[0]) && E.bodyText(ts.eq.right[0]) === '(y + 1)(y + 1)', '√x = y + 1: x = (y + 1)(y + 1), to expand');
 
 // Loaded the way a page loads it (no module), the engine must publish
 // itself as AlgebraEngine. (2026-11-29: a function named root hid the
