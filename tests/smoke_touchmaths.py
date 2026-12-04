@@ -6,9 +6,12 @@ Role: check · Part of: touchmaths/sets
     PATHS: projects/touchmaths,projects/algebrakit
 
 For each set and level over many seeds: sets.make (which checks the
-question against contracts.py), then algebrakit reads its board. Prints a
-line per level with one example's script. This is the check a new set
-must pass.
+question against contracts.py), then algebrakit reads its board. Every
+question runs in phases, asks at least one teaching question, and closes
+on a solve, then a check that puts the answer back (checks.py raises if it
+does not hold) whenever there is a number to put back. Prints a line per
+level with one example's script. This is the check a new set must pass.
+Playing the boards to their answers: tests/play_boards.js (node).
 """
 import random
 import sys
@@ -28,6 +31,13 @@ def main():
                 try:
                     question = sets.make(set_id, level, random.Random(seed))
                     assert page.board_shape(question), 'algebrakit cannot read %s' % question['board']['equation']
+                    script = question['script']
+                    assert all(step.get('phase') for step in script), 'a step has no phase'
+                    assert any(step['kind'] == 'ask' for step in script), 'no teaching question'
+                    kinds = [step['kind'] for step in script]
+                    has_number = question['answer'] is not None and not question['board'].get('subject')
+                    assert kinds[-1] == ('check' if has_number else 'solve'), 'must end on %s' % (
+                        'a check' if has_number else 'a solve')
                     example = example or question
                 except Exception as error:  # collect every failure, then report
                     failures.append('%s level %s seed %d: %s' % (set_id, level, seed, error))

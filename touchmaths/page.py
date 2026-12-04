@@ -26,9 +26,9 @@ from . import kits
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, 'web')
 
-STYLES = ('stage.css',)
+STYLES = ('stage.css', 'ask.css')
 # The stage core first, then the step kinds that register with it.
-SCRIPTS = ('stage.js', 'chips.js', 'figure.js', 'ratio.js', 'sequence.js', 'choose.js')
+SCRIPTS = ('stage.js', 'ask.js', 'chips.js', 'figure.js', 'ratio.js', 'sequence.js', 'choose.js')
 
 _cached = None
 
@@ -77,8 +77,12 @@ def shape_of(spec):
         shape['goal'] = 'subject'
     if spec.get('colours'):
         shape['colours'] = spec['colours']   # letters keep their question colours
+    if spec.get('simplest'):
+        shape['simplest'] = True             # solved only once worked right out (perimeter's working)
     if spec.get('positive'):
         shape['positive'] = True             # lengths: the board may square root
+    if spec.get('lead'):
+        shape['lead'] = spec['lead']           # the question's letter (n, p...) takes x's colours
     if spec.get('names'):
         shape['names'] = spec['names']       # S drawn as sin 30, with its value on a tap
         shape['values'] = spec.get('values') or {}

@@ -1,0 +1,55 @@
+/* touchmaths stepping and asking: Back and Forward with the phase strip
+   between them (stage.js build), and options the teacher taps for the student
+   (stage.js kit.ask; ask.js, ratio.js). */
+
+/* ---- Back, phases, Forward ---------------------------------------------- */
+.tm-controls {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin: 4px 0 8px;
+}
+.tm-control {
+  padding: 6px 14px; border-radius: 999px; font-size: 15px;
+  background: rgba(255, 255, 255, 0.08); cursor: pointer;
+  -webkit-user-select: none; user-select: none; white-space: nowrap;
+}
+.tm-control:active { background: rgba(255, 255, 255, 0.2); }
+.tm-phases { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: 12px; }
+.tm-phase {
+  padding: 2px 8px; border-radius: 999px; opacity: 0.35;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  transition: opacity 0.3s, color 0.3s, border-color 0.3s;
+}
+.tm-phase.tm-phase-done { opacity: 0.6; }
+.tm-phase.tm-phase-on { opacity: 1; color: #f0883e; border-color: #f0883e; }
+
+/* ---- Options the teacher taps -------------------------------------------------- */
+.tm-asks {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+  margin: 12px 0; opacity: 0; transition: opacity 0.3s;
+}
+.tm-asks.tm-shown { opacity: 1; }
+.tm-ask-option {
+  padding: 10px 18px; border-radius: 12px; font-size: 20px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.tm-option {
+  cursor: pointer; -webkit-user-select: none; user-select: none;
+  transition: background 0.2s, box-shadow 0.2s, opacity 0.3s;
+}
+.tm-option.tm-tried { opacity: 0.45; }
+.tm-option.tm-wrong {
+  box-shadow: 0 0 0 2px #f85149;
+  -webkit-animation: tm-shake 0.4s; animation: tm-shake 0.4s;
+}
+.tm-option.tm-right { opacity: 1; box-shadow: 0 0 0 2px #3fb950; background: rgba(63, 185, 80, 0.18); }
+.tm-option.tm-not { opacity: 0.35; }
+@-webkit-keyframes tm-shake {
+  0%, 100% { -webkit-transform: translateX(0); }
+  25% { -webkit-transform: translateX(-6px); }
+  75% { -webkit-transform: translateX(6px); }
+}
+@keyframes tm-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}

@@ -32,6 +32,12 @@
    straight away (timers fire, slides jump to their end, flying copies go).
    So rapid taps run through a question as fast as wanted.
 
+   Back and Forward sit at the top of the board's side, with the phases
+   the script uses between them (set up, substitute, solve, check; the one
+   in play lit). Forward is a tap, or reveals a question the teacher has put (an
+   ask waiting on him: kit.ask). Back rebuilds the question one step
+   earlier, quick.
+
    Holds no maths: Python worked everything out. Fly positions come from
    element rects divided by the page's scale, so pinch zoom is safe. */
 (function () {
@@ -45,6 +51,9 @@
   var HINT = 'Tap to continue ▸';
   var AUTO_KINDS = ['chips'];  // steps that follow on with no tap: the chips come out with the board
   var AUTO_PAUSE_MS = 250;   // rest before a step that follows on by itself
+  var BACK_LABEL = '\u25C2 Back', FORWARD_LABEL = 'Forward \u25B8';
+  var PHASE_ORDER = ['setup', 'substitute', 'solve', 'check'];
+  var PHASE_NAMES = {setup: 'Set up', substitute: 'Substitute', solve: 'Solve', check: 'Check'};
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var kinds = {};            // step kind -> {build, play, clear}
@@ -251,6 +260,50 @@
   function show(el) { el.classList.add('tm-shown'); }
   function land(el) { el.classList.add('tm-landed'); }
 
+  // ---- Buttons and asking --------------------------------------------------------
+  // fn on a tap of el; the tap never steps the question.
+  function press(el, fn) {
+    function go(event) {
+      event.preventDefault();   // no click after the touch
+      event.stopPropagation();  // and no step
+      fn(event);
+    }
+    el.addEventListener('touchend', go, false);
+    el.addEventListener('click', go, false);
+  }
+
+  // The teacher puts a question and taps the answer the student gives. options:
+  // [{el, id, why}] already on the page; answer: the right id. A wrong tap
+  // shakes that option and its why (a teaching line) becomes the caption;
+  // the right one is marked and right() runs. Forward reveals the answer
+  // (parts.reveal). quick (restoring): answered at once.
+  function ask(parts, options, answer, right, quick) {
+    var settled = false;
+    function settle(how) {
+      if (settled) { return; }
+      settled = true;
+      parts.reveal = null;
+      options.forEach(function (option) {
+        option.el.classList.remove('tm-wrong');
+        option.el.classList.add(option.id === answer ? 'tm-right' : 'tm-not');
+      });
+      right(how);
+    }
+    if (quick) { settle('quick'); return; }
+    parts.reveal = function () { settle('shown'); };
+    options.forEach(function (option) {
+      option.el.classList.add('tm-option');
+      press(option.el, function () {
+        if (settled) { return; }
+        if (option.id === answer) { settle('picked'); return; }
+        option.el.classList.remove('tm-wrong');
+        void option.el.offsetWidth;   // restart the shake
+        option.el.classList.add('tm-wrong', 'tm-tried');
+        if (option.why) { caption(parts, option.why); }
+      });
+    });
+  }
+
   // The tray becomes an algebrakit board (board.js finds it by itself):
   // the step's own board when it has one (a question with two), else the
   // question's.
@@ -300,6 +353,14 @@
     parts.statement.innerHTML = q.statement;
     renderTex(parts.statement);
     parts.focus = make('div', 'tm-focus-toggle', parts.right);
+    // Back and Forward, the question's phases between them (Play wires them).
+    parts.controls = make('div', 'tm-controls', parts.right);
+    parts.back = make('span', 'tm-control tm-back', parts.controls);
+    parts.back.textContent = BACK_LABEL;
+    parts.phases = make('span', 'tm-phases', parts.controls);
+    parts.forward = make('span', 'tm-control tm-forward', parts.controls);
+    parts.forward.textContent = FORWARD_LABEL;
+    phaseStrip(parts, q);
     parts.caption = make('div', 'tm-caption');
     parts.tray = make('div', 'tm-tray');
     parts.hint = make('div', 'tm-hint');
@@ -345,14 +406,27 @@
     });
     this.done = 0;
     this.busy = false;
+    this.dead = false;         // replaced by Back: its leftover steps do nothing
     listen(this);
+    wire(this);
   }
 
   Play.prototype.next = function (quick, after) {
     var self = this;
+    if (self.dead) { return; }
     if (self.busy || self.done >= self.steps.length) { if (after) { after(); } return; }
     self.busy = true;
     self.parts.hint.classList.remove('tm-shown');
+    var playing = self.q.script[self.done];
+    // The board's solve starts as soon as the chips are out, but the
+    // student is still putting numbers in: Solve lights once every chip
+    // has gone in (chips.js calls whenChipsUsed).
+    if (playing.kind === 'solve' && chipsLeft(self.parts)) {
+      self.parts.whenChipsUsed = function () { markPhase(self.parts, playing.phase); };
+    } else {
+      self.parts.whenChipsUsed = null;
+      markPhase(self.parts, playing.phase);
+    }
     self.used.forEach(function (kind) { if (kinds[kind].clear) { kinds[kind].clear(self.parts); } });
     self.steps[self.done](self.parts, quick, function () {
       self.done += 1;
@@ -401,17 +475,100 @@
     if (TAP_TO_STEP && this.done > 0) { this.next(false); }
   };
 
+  // Forward: reveals a question the teacher has put (an ask waiting on him), else
+  // the same as a tap.
+  Play.prototype.forward = function () {
+    if (this.parts.reveal) { this.parts.reveal(); return; }
+    if (this.busy) { rush(); return; }
+    if (this.done > 0) { this.next(false); }
+  };
+
+  // Back: the question rebuilt, quick, one step earlier. Steps that follow
+  // on by themselves go back with the step before them, so a board and its
+  // chips go together. The board's working goes with it, so Back never
+  // lands just after a solve (a rebuilt board starts unsolved): it goes on
+  // back to the step that made the board.
+  Play.prototype.back = function () {
+    var script = this.q.script;
+    var target = Math.max(1, this.done - 1);
+    while (target > 1 && (followsOn(script[target].kind) || script[target - 1].kind === 'solve')) { target -= 1; }
+    this.dead = true;
+    rush();
+    var fresh = new Play(this.root, this.q);
+    plays[this.key] = fresh;
+    fresh.jump(target);
+  };
+
+  function wire(play) {
+    press(play.parts.back, function () { play.back(); });
+    press(play.parts.forward, function () { play.forward(); });
+  }
+
+  // The phases the script uses, in order, between Back and Forward.
+  function phaseStrip(parts, q) {
+    parts.phaseEls = {};
+    PHASE_ORDER.forEach(function (phase) {
+      var used = q.script.some(function (step) { return step.phase === phase; });
+      if (!used) { return; }
+      var el = make('span', 'tm-phase', parts.phases);
+      el.textContent = PHASE_NAMES[phase];
+      parts.phaseEls[phase] = el;
+    });
+  }
+
+  // Chips still to go onto the board (the ones shown for this board).
+  function chipsLeft(parts) {
+    return (parts.chips || []).some(function (item) { return !item.used && item.el.style.display !== 'none'; });
+  }
+
+  // Light the phase in play; the ones before it read as done.
+  function markPhase(parts, phase) {
+    if (!phase || !parts.phaseEls) { return; }
+    var reached = PHASE_ORDER.indexOf(phase);
+    for (var name in parts.phaseEls) {
+      if (!parts.phaseEls.hasOwnProperty(name)) { continue; }
+      var at = PHASE_ORDER.indexOf(name);
+      parts.phaseEls[name].classList.toggle('tm-phase-on', at === reached);
+      parts.phaseEls[name].classList.toggle('tm-phase-done', at < reached);
+    }
+  }
+
   // A touch that belongs to the board or a chip, not to stepping.
   function owned(el, stage) {
     while (el && el !== stage) {
+      if (el.hasAttribute && el.hasAttribute('data-tm-tap')) { return true; }   // tapPicture's
       if (el.classList && (el.classList.contains('ak-board') || el.classList.contains('tm-chips')
-                           || el.classList.contains('tm-focus-toggle'))) { return true; }
+                           || el.classList.contains('tm-focus-toggle') || el.classList.contains('tm-controls')
+                           || el.classList.contains('tm-option'))) { return true; }
       el = el.parentNode;
     }
     return false;
   }
 
+  // Tapping the question side (the statement and the picture) is Forward
+  // (2026-12-04): it steps on, and an ask waiting on the teacher shows its
+  // answer and goes on, so he need not tap the answer. Tapping an option
+  // (a side being named) still answers it. Back goes back.
+  // ekTouch's buttons find the touch by element, whatever the page zoom.
+  var pictureTaps = false, touchedOption = false;
+  function tapPicture(play) {
+    play.parts.left.setAttribute('data-tm-tap', '');
+    play.parts.left.tmPlay = play;
+    if (pictureTaps) { return; }
+    if (!window.ekTouch) { setTimeout(function () { tapPicture(play); }, 100); return; }
+    pictureTaps = true;
+    document.addEventListener('touchstart', function (event) {
+      var el = event.target;
+      while (el && el.classList && !el.classList.contains('tm-option')) { el = el.parentNode; }
+      touchedOption = !!(el && el.classList);
+    }, true);
+    window.ekTouch.buttons('data-tm-tap', function (node) {
+      if (!touchedOption && node.tmPlay) { node.tmPlay.forward(); }
+    });
+  }
+
   function listen(play) {
+    tapPicture(play);
     var stage = play.parts.stage, start = null;
     stage.addEventListener('touchstart', function (event) {
       start = (event.touches.length > 1 || owned(event.target, stage)) ? null
@@ -543,6 +700,13 @@
     el.addEventListener('ak-solved', heard);
   }};
 
+  // The check: the answer put back into the equation (touchmaths/checks.py),
+  // shown as the caption once the board is solved.
+  kinds.check = {play: function (parts, q, step, quick, done) {
+    caption(parts, step.caption);
+    done();
+  }};
+
   // ---- The question as drawn, for a copy (touchmaths/snapshot.py) -------------
   // Where each figure label landed, as a box in drawing units, plus the
   // figure's frame, its width on screen and the label font size (so the
@@ -592,7 +756,7 @@
     step: function (kind, def) { kinds[kind] = def; },
     kit: {make: make, svg: svg, tex: tex, renderTex: renderTex, piece: piece, later: later,
           tween: tween, overlaps: overlaps, fly: fly, caption: caption, show: show, land: land,
-          handoff: handoff, boardOf: boardOf}
+          handoff: handoff, boardOf: boardOf, ask: ask, press: press, chipsLeft: chipsLeft}
   };
 
   // Step kind scripts load just after this one: start once they have registered.

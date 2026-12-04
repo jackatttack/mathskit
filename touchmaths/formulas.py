@@ -83,6 +83,18 @@ def pick_line(rng):
     return {'m': m, 'x': x, 'c': c, 'y': m * x + c}
 
 
+def pick_perimeter_bracket(rng):
+    l, w = rng.randint(2, 20), rng.randint(2, 20)
+    return {'l': l, 'w': w, 'P': 2 * (l + w)}
+
+
+def pick_trapezium(rng):
+    a, b, h = rng.randint(2, 12), rng.randint(3, 15), rng.randint(2, 12)
+    if ((a + b) * h) % 2:
+        h += 1
+    return {'a': a, 'b': b, 'h': h, 'A': (a + b) * h // 2}
+
+
 def pick_ohm(rng):
     i, r = rng.randint(2, 12), rng.randint(2, 12)
     return {'I': i, 'R': r, 'V': i * r}
@@ -96,7 +108,13 @@ FORMULAS = {
     'triangle': {'formula': 'A = bh/2', 'name': 'area of a triangle', 'pick': pick_triangle},
     'line': {'formula': 'y = mx + c', 'name': 'a straight line', 'pick': pick_line},
     'ohm': {'formula': 'V = IR', 'name': 'voltage', 'pick': pick_ohm},
+    # Brackets to expand or divide through (2026-12-04: brackets as a standard step).
+    'perimeter_bracket': {'formula': 'P = 2(l + w)', 'name': 'perimeter of a rectangle',
+                          'pick': pick_perimeter_bracket},
+    'trapezium': {'formula': 'A = h(a + b)/2', 'name': 'area of a trapezium', 'pick': pick_trapezium},
 }
+BRACKET_KEYS = ('perimeter_bracket', 'trapezium')
+NEGATIVE_KEYS = ('suvat', 'line')     # formulas whose numbers can be negative
 
 # Letter colours, given out in the order a formula's letters are written
 # (the subject first). Kept clear of the board's number orange.
@@ -105,6 +123,7 @@ LETTER_COLOURS = ('#58a6ff', '#3fb950', '#d2a8ff', '#f778ba', '#e3b341', '#56d4d
 # ---- Rules (do not tune) ---------------------------------------------------
 SETUPS = ('evaluate', 'find')
 KEYS = tuple(FORMULAS)
+PLAIN_KEYS = tuple(key for key in KEYS if key not in BRACKET_KEYS)
 
 
 def question(rng, key=None, setup=None):

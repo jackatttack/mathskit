@@ -13,13 +13,14 @@ find:
 
 Angles are the exact ones whose ratio is a fraction (EXACT): sin 30 = 1/2,
 cos 60 = 1/2, tan 45 = 1, so every answer is whole. On the board the ratio
-is a named letter (S, C or T) drawn as sin 30 and worth its value: a tap
-turns it into 1/2 (algebrakit's valueMove).
+is a named letter (S, C or T) drawn as sin θ: the student drags the angle
+on as a chip (θ = 30°, named.py), which makes it sin 30°, worth its value:
+a tap turns it into 1/2 (algebrakit's valueMove).
 
-The steps: the triangle with the angle, the sides named H, O and A in
-their tones (H opposite the right angle, O opposite the angle, A next to
-it), SOH CAH TOA picking the ratio that holds the two sides in play, the
-formula falling onto the board, the given length as a chip.
+The steps, in phases: set up (the triangle with the angle, the two sides
+in play named in their tones, then the teacher asking which of SOH CAH TOA holds
+both: a wrong word says what it lacks), substitute (the formula falling
+onto the board, the given length as a chip).
 
 Beyond contracts.py, a question has:
     points       corners [x, y], y down, clockwise: right angle, top, right
@@ -27,12 +28,15 @@ Beyond contracts.py, a question has:
     angles       one: the angle given, at corner 1 or 2
     sides        the known side labelled with its length (chip: its
                  letter), the side to find labelled x, the third blank
-    chips        [{letter, n, d, tex}] the length given
+    chips        [{letter, n, d, tex}] the length given, then the angle
+                 (named.angle_chip: θ = 30° for the ratio's letter)
     colours      {O, A, H, and the ratio's letter: colour}
     target       the letter to find; answer its length
 """
 import html
 import math
+
+from . import named, teach
 
 # ---- Settings (editable) --------------------------------------------------
 DRAW_BOX = (280, 220)
@@ -92,9 +96,11 @@ def question(rng, find='top'):
                       'length': {}, 'text': text, 'pieces': pieces,
                       'given': bool(pieces), 'from': None, 'chip': chip})
     angle = {'id': 'theta', 'at': at, 'length': {}, 'text': str(degrees),
-             'pieces': [{'tex': str(degrees), 'family': ''}], 'given': True, 'from': None}
-    ratio_tex = '\\%s %d^{\\circ}' % (ratio, degrees)
-    formula = '%s = \\frac{%s}{%s}' % (ratio_tex, coloured(top), coloured(bottom))
+             'pieces': [{'tex': str(degrees), 'family': ''}], 'given': True, 'from': None,
+             'chip': named.ANGLE_KEY}
+    waiting = named.waiting(ratio)                  # sin θ, until the angle goes in
+    ratio_tex = named.given(ratio, degrees)         # sin 30°, once it has
+    formula = '%s = \\frac{%s}{%s}' % (waiting['tex'], coloured(top), coloured(bottom))
     colours = dict(COLOURS)
     colours[letter] = RATIO_COLOUR
     return {
@@ -105,7 +111,8 @@ def question(rng, find='top'):
         'pad': list(PAD),
         'angles': [angle],
         'sides': sides,
-        'chips': [{'letter': known, 'n': values[known], 'd': 1, 'tex': str(values[known])}],
+        'chips': [{'letter': known, 'n': values[known], 'd': 1, 'tex': str(values[known])},
+                  named.angle_chip(letter, ratio, degrees, (n, d))],
         'colours': colours,
         'target': target,
         'statement': ('Find the length of the side marked %s.<br>'
@@ -113,25 +120,34 @@ def question(rng, find='top'):
                       % (maths('x'), html.escape(formula, quote=True))),
         'answer': values[target],
         'script': [
-            {'kind': 'figure'},
+            {'kind': 'figure', 'phase': 'setup'},
             # Only the two sides in play are named, so SOH CAH TOA is the
             # one real choice.
-            {'kind': 'name', 'names': {side_id: {'name': name, 'tone': TONES[name]}
-                                       for side_id, name in names.items() if name in (known, target)},
+            {'kind': 'name', 'phase': 'setup',
+             'names': {side_id: {'name': name, 'tone': TONES[name]}
+                       for side_id, name in names.items() if name in (known, target)},
              'caption': '%s is %s, and %s is %s'
                         % (tone(known), WHERE[known].format(degrees),
-                           tone(target), WHERE[target].format(degrees))},
-            {'kind': 'ratio', 'use': WORDS[ratio], 'sides': [known, target],
+                           tone(target), WHERE[target].format(degrees)),
+             # The student names them first, by tapping the sides (teach.side_asks).
+             'ask': teach.side_asks(names, (known, target), '%d\u00b0' % degrees)},
+            # The teacher asks which ratio; a wrong word says what it lacks.
+            {'kind': 'ratio', 'phase': 'setup', 'ask': True,
+             'use': WORDS[ratio], 'sides': [known, target],
+             'prompt': 'We know %s and want %s. Which of SOH CAH TOA has both?'
+                       % (tone(known), tone(target)),
+             'why': why_not(WORDS[ratio], (known, target)),
              'caption': 'We know %s and want %s: %s has both, so %s'
                         % (tone(known), tone(target), WORDS[ratio], maths(formula))},
-            {'kind': 'drop', 'from': 'formula',
-             'caption': 'Drag %s onto %s, then tap %s' % (values[known], tone(known), maths(ratio_tex))},
-            {'kind': 'chips'},
+            {'kind': 'drop', 'phase': 'substitute', 'from': 'formula',
+             'caption': 'Drag %s onto %s and %s onto %s, then tap %s'
+                        % (values[known], tone(known), maths('%d^{\\circ}' % degrees),
+                           maths(named.ANGLE_TEX), maths(ratio_tex))},
+            {'kind': 'chips', 'phase': 'substitute'},
         ],
         'board': {'kind': 'algebra', 'equation': '%s = %s/%s' % (letter, top, bottom),
                   'letters': letter + top + bottom, 'colours': colours, 'positive': True,
-                  'names': {letter: {'tex': ratio_tex, 'text': '%s %d°' % (ratio, degrees)}},
-                  'values': {letter: {'n': n, 'd': d}}},
+                  'names': {letter: waiting}, 'values': {}},
     }
 
 
@@ -141,6 +157,19 @@ def coloured(name):
 
 def tone(name):
     return '<span class="tm-tone-%d">%s</span>' % (TONES[name], name)
+
+
+def why_not(use, sides):
+    """The teaching line for each wrong word: the side in play it has no room for."""
+    lines = {}
+    for ratio, word in WORDS.items():
+        if word == use:
+            continue
+        _, top, bottom = RATIOS[ratio]
+        missing = [side for side in sides if side not in (top, bottom)]
+        lines[word] = '%s links %s and %s: it has no %s.' % (
+            word, tone(top), tone(bottom), ' and no '.join(tone(side) for side in missing))
+    return lines
 
 
 def fit(points):

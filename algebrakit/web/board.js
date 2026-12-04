@@ -70,7 +70,8 @@ never a Python frame loop.
   var EXPAND_STEP_MS = 1100;    // how long 3 x x + 3 x 4 shows before 3x + 12
   var SMALLEST = 0.55;          // a long line shrinks to fit, but no smaller than this
   var HOME_MARGIN = 6;          // px round a piece's own spot: let go there and nothing happens
-  var CARRY_REACH = 30;         // px: a dragged term this close to a like term sucks it up
+  var CARRY_REACH = 8;          // px: the finger must pass over a like term (this close to it) to suck it up
+  var CARRY_START = 30;         // px the finger travels from where it picked up before carrying can start
   var POWER_CORNER = 0.45;      // a touch in this share of a square's top right grabs its power
   var POWER_RISE = 0.6;         // a square dragged up this steeply (rise over run) pulls its power
   var POWER_PULL = 26;          // px the power must travel off its term before letting go roots
@@ -159,6 +160,9 @@ never a Python frame loop.
     // Colours for letters one by one, when the host sends them (touchmaths
     // formula questions): each letter keeps its question colour here.
     this.letterColours = shape.colours || null;
+    // The question's own letter (touchmaths picks any: n, p, t...) takes
+    // x's colours, so it matches the figure.
+    this.lead = shape.lead || 'x';
     if (this.letterColours) { el.classList.add('ak-lettered'); }
     this.start = E.make(shape);
     this.restart();
@@ -197,10 +201,18 @@ never a Python frame loop.
       var family = els[i].getAttribute('data-f');
       if (family === 'n' || family === 'g') { continue; }
       if (!colours[family]) {
-        colours[family] = FAMILY_FIXED[family] || FAMILY_PALETTE[used++ % FAMILY_PALETTE.length];
+        colours[family] = FAMILY_FIXED[family] || this.leadColour(family) ||
+                          FAMILY_PALETTE[used++ % FAMILY_PALETTE.length];
       }
       els[i].style.color = colours[family];
     }
+  };
+
+  // The lead letter's families take x's fixed colours (n1 as x1, n2 as x2).
+  Board.prototype.leadColour = function (family) {
+    if (this.lead === 'x') { return null; }
+    var power = family.slice(this.lead.length);
+    return family.indexOf(this.lead) === 0 && /^\d+$/.test(power) ? FAMILY_FIXED['x' + power] || null : null;
   };
 
   // --- Surviving a rebuilt web view -------------------------------------------
@@ -642,6 +654,19 @@ never a Python frame loop.
     var touch = e.touches[0];
     // What is underneath a term (data-u: the 3 of x/3) drags like its
     // coefficient (data-c) but multiplies instead of dividing.
+    // A held number (the 3 of 2 \u00d7 3w, touchmaths substituting) is a
+    // piece of its own: onto another number of its term multiplies them,
+    // across = divides both sides by it (E.multiply, divide 'held:i').
+    var heldNumber = closest(e.target, 'data-m');
+    if (heldNumber) {
+      this.touch = {
+        x: touch.clientX, y: touch.clientY, target: e.target, piece: heldNumber, kind: 'held',
+        id: +heldNumber.getAttribute('data-m'), index: +heldNumber.getAttribute('data-mi'),
+        dragging: false, measure: measure(this.stage), offset: anchor(touch, e.target)
+      };
+      e.preventDefault();
+      return;
+    }
     var under = closest(e.target, 'data-u');
     var coefficient = under || closest(e.target, 'data-c');
     var factor = closest(e.target, 'data-k');
@@ -798,7 +823,7 @@ never a Python frame loop.
     var zoom = t.measure.zoom;
     t.float.style.transform = 'translate(' + dx / zoom + 'px,' + dy / zoom + 'px) scale(1.12)';
     var p = at(t, touch);
-    this.carry(t, p[0], p[1]);
+    this.carry(t, p[0], p[1], Math.sqrt(dx * dx + dy * dy) / zoom);
     if (t.absorbed.length) {
       this.say((t.gone ? 'they cancel out' : t.label) + ': let go to finish', true);
       return;
@@ -814,11 +839,14 @@ never a Python frame loop.
             width: r.width / scale, height: r.height / scale, html: el.outerHTML};
   };
 
-  // Carrying: a dragged term near a like term in its place sucks it up. The
-  // engine collects it into the carried term (which keeps its id) in t.eq;
-  // the line only fades the piece, which flies into the finger.
-  Board.prototype.carry = function (t, x, y) {
-    if (t.kind !== 'term' || t.gone) { return; }
+  // Carrying: a dragged term passing over a like term in its place sucks
+  // it up. The engine collects it into the carried term (which keeps its id)
+  // in t.eq; the line only fades the piece, which flies into the finger.
+  // 2026-12-04 (Jack: too eager): only once the finger has travelled
+  // CARRY_START from where it picked up (so a neighbour is not taken at the
+  // first touch), and only a term the finger actually passes over.
+  Board.prototype.carry = function (t, x, y, travelled) {
+    if (t.kind !== 'term' || t.gone || travelled < CARRY_START) { return; }
     var mine = E.find(t.eq, t.id);
     if (!mine || !E.isTerm(mine.term)) { return; }
     var els = this.live.querySelectorAll('[data-t]');
@@ -927,7 +955,16 @@ never a Python frame loop.
       return this.overBracket(other.id, x, y, true)
           ? {kind: 'split', args: [found.product.id, t.id]} : null;
     }
+    if (t.kind === 'held') {
+      if (landing !== found.side) { return {kind: 'divide', args: [t.id, 'held:' + t.index]}; }
+      var onto = this.heldFactorAt(t.id, x, y, t.index);
+      return onto !== null ? {kind: 'multiply', args: [t.id, t.index, onto]} : null;
+    }
     if (t.kind === 'coefficient') {
+      if (landing === found.side && E.held(found.term)) {
+        var number = this.heldFactorAt(t.id, x, y, 0);
+        return number !== null ? {kind: 'multiply', args: [t.id, 0, number]} : null;
+      }
       return landing !== found.side ? {kind: 'divide', args: [t.id, t.part]} : null;
     }
     if (t.kind === 'factor') {
@@ -976,6 +1013,20 @@ never a Python frame loop.
       return {kind: 'reorder', args: [t.id, onto]};
     }
     return {kind: 'collect', args: [t.id, onto]};
+  };
+
+  // The number of a held term under (x, y), not the one being dragged:
+  // its index (0 the coefficient), or null.
+  Board.prototype.heldFactorAt = function (id, x, y, skip) {
+    var els = this.live.querySelectorAll('[data-m="' + id + '"], [data-c="' + id + '"]');
+    for (var i = 0; i < els.length; i++) {
+      var index = els[i].hasAttribute('data-m') ? +els[i].getAttribute('data-mi') : 0;
+      if (index === skip) { continue; }
+      var r = els[i].getBoundingClientRect();
+      if (x >= r.left - NEAR_TERM / 2 && x <= r.right + NEAR_TERM / 2 &&
+          y >= r.top - NEAR_TERM / 2 && y <= r.bottom + NEAR_TERM / 2) { return index; }
+    }
+    return null;
   };
 
   // Which terms a factorise drag acts on (the board's policy; the engine
@@ -1114,7 +1165,7 @@ never a Python frame loop.
       this.hideUnder(t);
       if (t.float.parentNode) { t.float.parentNode.removeChild(t.float); }
       this.history.push({eq: this.eq, label: t.label + (t.absorbed.length > 1 ? ' \u00d7' + t.absorbed.length : '')});
-      this.eq = t.eq;
+      this.eq = this.landCarried(t, at(t, e.changedTouches[0])[0]);
       this.ahead = [];
       this.selected = null;
       this.hush();
@@ -1142,6 +1193,27 @@ never a Python frame loop.
       return;
     }
     if (this.tapAt(t.target)) { e.preventDefault(); }
+  };
+
+  // Where a carried term lands: in its place, at the spot the finger let
+  // go (2026-12-04, Jack: where the last piece lands was hard to predict;
+  // it stayed where it was picked up). The terms left in its list are
+  // still drawn where they were, so the finger is placed among their
+  // middles. Signs ride with the terms, so any order reads the same.
+  Board.prototype.landCarried = function (t, x) {
+    var found = !t.gone && E.find(t.eq, t.id);
+    if (!found || !E.isTerm(found.term)) { return t.eq; }
+    var others = found.list.filter(function (item) { return item.id !== t.id; });
+    var slot = 0;
+    for (var i = 0; i < others.length; i++) {
+      var el = this.live.querySelector('[data-t="' + others[i].id + '"]');
+      if (!el) { continue; }
+      var r = el.getBoundingClientRect();
+      if (x > r.left + r.width / 2) { slot = i + 1; }
+    }
+    found.list.splice(found.index, 1);
+    found.list.splice(slot, 0, found.term);
+    return t.eq;
   };
 
   Board.prototype.cancel = function () {
@@ -1182,6 +1254,13 @@ never a Python frame loop.
       this.play({kind: 'swap'});
       return true;
     }
+    // A tap on the \u00d7 between two held numbers multiplies those two.
+    var sign = closest(target, 'data-mx');
+    if (sign) {
+      var at = +sign.getAttribute('data-mi');
+      this.play({kind: 'multiply', args: [+sign.getAttribute('data-mx'), at - 1, at]});
+      return true;
+    }
     var term = closest(target, 'data-t');
     if (term) {
       var id = +term.getAttribute('data-t');
@@ -1190,6 +1269,11 @@ never a Python frame loop.
       var value = found ? E.valueMove(this.eq, id) : null;
       if (value && E.play(this.eq, value).ok) {
         this.play(value);
+        return true;
+      }
+      // Held numbers multiply on a tap: 2 \u00d7 3w becomes 6w.
+      if (found && E.held(found.term)) {
+        this.play({kind: 'multiply', args: [id]});
         return true;
       }
       // A fraction that can be simplified simplifies on a tap.

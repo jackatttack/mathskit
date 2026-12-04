@@ -349,7 +349,7 @@ check(E.solved(shared.eq).value === 'v/a − u/a', 'v/a - u/a also counts');
 
 // A = bh/2, make h the subject: the 2 and the b are separate drags
 var tri = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, d: 2, l: {b: 1, h: 1}}], subject: 'h'});
-check(E.tex(tri).indexOf('\\frac{\\htmlData{c=2}{b}h}{\\htmlData{u=2}{2}}') >= 0,
+check(E.tex(tri).indexOf('\\frac{\\htmlData{c=2}{b}h}{\\htmlData{u=2}{\\htmlClass{ak-num}{2}}}') >= 0,
       'bh/2: the b is the coefficient, the 2 underneath');
 var t2 = E.divide(tri, tri.right[0].id, 'bottom');
 check(t2.ok && t2.word === 'multiply both sides by 2' && E.bodyText(t2.eq.left[0]) === '2A' &&
@@ -362,7 +362,7 @@ check(tb.ok && E.bodyText(tb.eq.left[0]) === 'A/b' && E.bodyText(tb.eq.right[0])
       'or the b first: A/b = h/2');
 check(!E.divide(E.make({left: [{n: 3, v: 'x'}], right: [{n: 6}]}), 1, 'bottom').ok, 'nothing underneath 3x');
 var two3 = E.make({left: [{n: 2, d: 3, v: 'x'}], right: [{n: 8}]});
-check(E.tex(two3).indexOf('\\frac{\\htmlData{c=1}{2}x}{\\htmlData{u=1}{3}}') >= 0, '2x/3: 2 and 3 tagged apart');
+check(E.tex(two3).indexOf('\\frac{\\htmlData{c=1}{2}x}{\\htmlData{u=1}{\\htmlClass{ak-num}{3}}}') >= 0, '2x/3: 2 and 3 tagged apart');
 var tw = E.divide(two3, two3.left[0].id, 'top');
 check(tw.ok && E.bodyText(tw.eq.left[0]) === 'x/3' && tw.word === 'divide both sides by 2', '2x/3 = 8: drag the 2 -> x/3');
 var tu = E.divide(two3, two3.left[0].id, 'bottom');
@@ -490,8 +490,10 @@ var sa = E.substitute(su.eq, 'a', {n: 2, d: 1});
 check(sa.ok && E.bodyText(sa.eq.right[1]) === '2t', 'a = 2 into at: 2t');
 check(E.tex(sa.eq, sa.working).indexOf('\\htmlData{v=a}{2}\\times t') >= 0, 'working shows 2 x t, the 2 tagged as a');
 var st = E.substitute(sa.eq, 't', {n: 5, d: 1});
-check(st.ok && E.bodyText(st.eq.right[1]) === '10', 't = 5 into 2t: 10');
-check(E.tex(st.eq, st.working).indexOf('2\\times \\htmlData{v=t}{5}') >= 0, 'working shows 2 x 5, the 5 tagged as t');
+check(st.ok && E.bodyText(st.eq.right[1]) === '2 \u00d7 5', 't = 5 into 2t: held as 2 \u00d7 5 (2026-12-04)');
+check(/htmlData\{m=\d+, mi=1\}\{5\}/.test(E.tex(st.eq)), 'the held 5 is its own piece');
+st = E.multiply(st.eq, st.eq.right[1].id);
+check(st.ok && E.bodyText(st.eq.right[1]) === '10', 'multiplied: 10');
 var sum = E.collect(st.eq, st.eq.right[1].id, st.eq.right[0].id);
 check(sum.ok && E.bodyText(sum.eq.right[0]) === '13', '3 + 10 = 13');
 var sv = E.substitute(sum.eq, 'v', {n: 13, d: 1});
@@ -509,14 +511,13 @@ check(ftSolved.ok && E.solved(ftSolved.eq).letter === 't' && E.solved(ftSolved.e
 // Negative numbers, powers, letters underneath, brackets
 var neg2 = E.make({left: [{n: 1, v: 'y'}], right: [{n: 2, v: 'x'}, {n: 1}]});
 var sn = E.substitute(neg2, 'x', {n: -3, d: 1});
-check(sn.ok && sn.eq.right[0].n === -6, 'x = -3 into 2x: -6');
-var snTex = E.tex(sn.eq, sn.working);
-check(snTex.indexOf('2\\times \\htmlData{v=x}{\\left(-3\\right)}') >= 0 && snTex.indexOf('-2\\times') < 0,
-      'working 2 x (-3) keeps the old sign');
+check(sn.ok && sn.eq.right[0].n === 2 && sn.eq.right[0].h[0].n === -3, 'x = -3 into 2x: held as 2 \u00d7 (-3)');
+check(E.tex(sn.eq).indexOf('(-3)') >= 0, 'the negative is drawn in brackets');
+check(E.multiply(sn.eq, sn.eq.right[0].id).eq.right[0].n === -6, 'multiplied: -6');
 var sq2 = E.make({left: [{n: 1, v: 'A'}], right: [{n: 3, v: 'r', p: 2}]});
 var ss = E.substitute(sq2, 'r', {n: 4, d: 1});
-check(ss.ok && E.bodyText(ss.eq.right[0]) === '48' && E.tex(ss.eq, ss.working).indexOf('3\\times \\htmlData{v=r}{4}^{2}') >= 0,
-      'r = 4 into 3r²: 3 x 4² = 48');
+check(ss.ok && E.bodyText(ss.eq.right[0]) === '3 \u00d7 4\u00b2', 'r = 4 into 3r²: held as 3 \u00d7 4²');
+check(E.multiply(ss.eq, ss.eq.right[0].id).eq.right[0].n === 48, 'multiplied: 48');
 var spd = E.make({left: [{n: 1, v: 's'}], right: [{n: 1, l: {d: 1, t: -1}}]});
 var sd2 = E.substitute(E.substitute(spd, 'd', {n: 100, d: 1}).eq, 't', {n: 8, d: 1});
 check(sd2.ok && side(sd2.eq, 'right') === '100/8' && E.simplify(sd2.eq, sd2.eq.right[0].id).ok,
@@ -528,7 +529,9 @@ var kx = E.make({left: [{k: 1, kv: 'x', terms: [{n: 1, v: 'y'}, {n: 2}]}], right
 var sk = E.substitute(kx, 'x', {n: 4, d: 1});
 check(sk.ok && E.bodyText(sk.eq.left[0]) === '4(y + 2)', 'into a bracket factor: x(y + 2) -> 4(y + 2)');
 var half = E.substitute(neg2, 'x', {n: 1, d: 2});
-check(half.ok && half.eq.right[0].n === 2 && half.eq.right[0].d === 2, 'x = 1/2 into 2x: 2/2, unreduced');
+check(half.ok && half.eq.right[0].h[0].d === 2, 'x = 1/2 into 2x: held as 2 \u00d7 1/2');
+var halfDone = E.multiply(half.eq, half.eq.right[0].id).eq.right[0];
+check(halfDone.n === 2 && halfDone.d === 2, 'multiplied: 2/2, unreduced (simplifying is its own step)');
 var subj = E.make({left: [{n: 1, v: 'v'}], right: [{n: 1, v: 'u'}, {n: 1, l: {a: 1, t: 1}}], subject: 't'});
 check(E.substitute(subj, 't', {n: 2, d: 1}).eq.subject === null, 'substituting the subject clears it');
 check(E.play(vf, {kind: 'substitute', args: ['u', {n: 3, d: 1}]}).ok, 'substitute through play');
@@ -620,7 +623,9 @@ check(worked.ok && worked.label === '7\u00b2 = 49' && worked.eq.left[0].n === 49
 check(E.solved(E.make({left: [{n: 1, v: 'c', p: 1}], right: [{n: 1, v: 'a', p: 2}], names: held.eq.names, values: held.eq.values})) === null,
       'not solved while a held square is still to work out');
 var twice = E.make({left: [{n: 2, v: 'a', p: 2}], right: [{n: 50}]});
-check(E.substitute(twice, 'a', {n: 5, d: 1}).eq.left[0].n === 50, '2a\u00b2: no holding (2 next to 5\u00b2 would read as 25\u00b2)');
+var twiceIn = E.substitute(twice, 'a', {n: 5, d: 1}).eq;
+check(twiceIn.left[0].n === 2 && twiceIn.left[0].h[0].p === 2, '2a\u00b2 with a = 5: 2 \u00d7 5\u00b2, a times sign between');
+check(E.multiply(twiceIn, twiceIn.left[0].id).eq.left[0].n === 50, 'multiplied: 50');
 var plain = E.make({left: [{n: 1, v: 'a', p: 1}], right: [{n: 9}]});
 check(!E.substitute(plain, 'a', {n: 5, d: 1}).eq.names, 'a letter not squared: put in at once');
 
@@ -641,14 +646,116 @@ var cosine = E.make({left: [{n: 1, v: 'c', p: 2}], right: [{n: 1, v: 'a', p: 2},
 check(/2ab\\cos 60/.test(E.plainTex(cosine).replace(/[{}]/g, '')), 'written 2ab cos 60\u00b0');
 var cr = moveAll(cosine, [['substitute', function () { return ['a', {n: 3, d: 1}]; }],
                           ['substitute', function () { return ['b', {n: 8, d: 1}]; }]]);
-check(cr.ok && !cr.eq.values.a && cr.eq.right[2].n === -48, 'a, b in at once (a is not only squared): -48 cos 60\u00b0');
+check(cr.ok && !cr.eq.values.a && cr.eq.right[2].n === -2 && cr.eq.right[2].h.length === 2,
+      'a, b in at once (a is not only squared): -2 \u00d7 3 \u00d7 8 cos 60\u00b0, held');
 var crv = E.play(cr.eq, E.valueMove(cr.eq, cr.eq.right[2].id));
-check(crv.ok && crv.eq.right[2].n === -48 && crv.eq.right[2].d === 2, 'tap cos 60\u00b0: -48/2');
-var crDone = moveAll(crv.eq, [['simplify', function (e) { return [e.right[2].id]; }],
+check(crv.ok && crv.eq.right[2].h.length === 3, 'tap cos 60\u00b0: \u00bd joins the held numbers');
+var crDone = moveAll(crv.eq, [['multiply', function (e) { return [e.right[0].id]; }],
+                              ['multiply', function (e) { return [e.right[1].id]; }],
+                              ['multiply', function (e) { return [e.right[2].id]; }],
+                              ['simplify', function (e) { return [e.right[2].id]; }],
                               ['collect', function (e) { return [e.right[1].id, e.right[0].id]; }],
                               ['collect', function (e) { return [e.right[1].id, e.right[0].id]; }],
                               ['root', function (e) { return [e.left[0].id]; }]]);
 check(crDone.ok && E.solved(crDone.eq).value === '7', 'c\u00b2 = 9 + 64 - 24 = 49, c = 7');
+
+// A named letter waiting for its angle (2026-12-04, trig): S drawn as
+// sin \u03b8 takes \u03b8 = 30\u00b0 and becomes sin 30\u00b0, worth 1/2 on a tap.
+var waiting = E.make({left: [{n: 1, v: 'S'}], right: [{n: 1, l: {O: 1, H: -1}}],
+                      names: {S: {tex: '\\sin\\theta', text: 'sin \u03b8'}}, values: {}});
+check(E.valueMove(waiting, waiting.left[0].id) === null, 'sin \u03b8 before its angle: a tap does nothing');
+var named = E.play(waiting, {kind: 'name', args: ['S', {tex: '\\sin 30^{\\circ}', text: 'sin 30\u00b0',
+                                                      value: {n: 1, d: 2}, label: '\u03b8 = 30\u00b0'}]});
+check(named.ok && named.label === '\u03b8 = 30\u00b0' && named.eq.values.S.n === 1 && named.eq.values.S.d === 2,
+      'name: \u03b8 = 30\u00b0 gives sin 30\u00b0 its value');
+check(/sin 30/.test(E.tex(named.eq)) && !/theta/.test(E.tex(named.eq)), 'name: drawn as sin 30\u00b0');
+check(!waiting.values.S, 'name: the old equation keeps waiting');
+var again = E.play(named.eq, {kind: 'name', args: ['S', {tex: 'x', value: {n: 1, d: 1}}]});
+check(!again.ok && /already/.test(again.reason), 'name: a second angle is refused');
+var tapped = E.play(named.eq, E.valueMove(named.eq, named.eq.left[0].id));
+check(tapped.ok && tapped.eq.left[0].n === 1 && tapped.eq.left[0].d === 2, 'then a tap puts 1/2 in');
+check(!E.play(eq, {kind: 'name', args: ['x', {tex: 'y'}]}).ok, 'name: an unnamed letter is refused');
+
+// Held numbers (2026-12-04, Jack: a number going in never multiplies by
+// itself; the student multiplies). A = lw, l = 2 then w = 3: 2 \u00d7 3.
+var area = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, l: {l: 1, w: 1}}]});
+var s1 = E.substitute(area, 'l', {n: 2, d: 1});
+check(s1.ok && s1.eq.right[0].n === 2 && !s1.eq.right[0].h, 'l = 2 into lw: 2w (nothing to multiply yet)');
+var s2 = E.substitute(s1.eq, 'w', {n: 3, d: 1});
+var heldTerm = s2.eq.right[0];
+check(s2.ok && heldTerm.n === 2 && heldTerm.h.length === 1 && heldTerm.h[0].n === 3, 'w = 3 into 2w: held as 2 \u00d7 3');
+check(/\\times/.test(E.tex(s2.eq)) && /mx=/.test(E.tex(s2.eq)), 'held: drawn 2 \u00d7 3 with a tappable \u00d7');
+check(E.solved(s2.eq) === null, 'held: not solved until multiplied');
+var m1 = E.multiply(s2.eq, heldTerm.id);
+check(m1.ok && m1.eq.right[0].n === 6 && !m1.eq.right[0].h && m1.label === '2 \u00d7 3 = 6', 'multiply: 2 \u00d7 3 = 6');
+check(E.solved(m1.eq) && E.solved(m1.eq).value === '6', 'then A = 6 is solved');
+check(E.available(s2.eq, heldTerm.id).some(function (m) { return m.kind === 'multiply'; }), 'multiply is offered');
+
+// Multiply before you add: v = u + at, u = 3, a = 2, t = 5 -> 3 + 2 \u00d7 5.
+var suvat = E.make({left: [{n: 1, v: 'v'}], right: [{n: 1, v: 'u'}, {n: 1, l: {a: 1, t: 1}}]});
+var svh = E.substitute(E.substitute(E.substitute(suvat, 'u', {n: 3, d: 1}).eq, 'a', {n: 2, d: 1}).eq, 't', {n: 5, d: 1}).eq;
+var three = svh.right[0], twoFive = svh.right[1];
+var early = E.collect(svh, three.id, twoFive.id);
+check(!early.ok && early.reason === 'Multiply before you add: 2 \u00d7 5 first.', 'collect 3 with 2 \u00d7 5: multiply before you add');
+var mv = E.multiply(svh, twoFive.id, 0, 1);
+check(mv.ok && mv.eq.right[1].n === 10, 'multiply 2 \u00d7 5 = 10');
+check(E.collect(mv.eq, mv.eq.right[0].id, mv.eq.right[1].id).ok, 'then 3 + 10 collects');
+
+// Divide by a held number: 12 = 2 \u00d7 3w; drag the 2 across, or the 3.
+var lw = E.substitute(E.make({left: [{n: 12}], right: [{n: 2, l: {l: 1, w: 1}}]}), 'l', {n: 3, d: 1}).eq;
+var lwTerm = lw.right[0];
+check(lwTerm.n === 2 && lwTerm.h[0].n === 3 && lwTerm.l.w === 1, '2lw with l = 3: 2 \u00d7 3w');
+var byThree = E.divide(lw, lwTerm.id, 'held:1');
+check(byThree.ok && byThree.eq.right[0].n === 2 && !byThree.eq.right[0].h && byThree.eq.left[0].d === 3,
+      'drag the 3 across: 12/3 = 2w');
+var byTwo = E.divide(lw, lwTerm.id, 'top');
+check(byTwo.ok && byTwo.eq.right[0].n === 3 && !byTwo.eq.right[0].h && byTwo.eq.left[0].d === 2,
+      'drag the 2 across: 12/2 = 3w (the 3 becomes the number in front)');
+
+// The cosine rule: -2abz with a, b and cos 60\u00b0 = 1/2 all held.
+var cos = E.make({left: [{n: 1, v: 'c', p: 2}], right: [{n: 1, v: 'a', p: 2}, {n: 1, v: 'b', p: 2},
+                  {n: -2, l: {a: 1, b: 1, z: 1}}], names: {z: {tex: 'cos C', text: 'cos C'}}, values: {}});
+var ca = E.substitute(cos, 'a', {n: 16, d: 1}).eq;
+check(ca.right[0].h && ca.right[0].h[0].p === 2 && ca.right[2].h[0].n === 16, 'a = 16: 16\u00b2 held, and -2 \u00d7 16 held');
+var cb = E.substitute(ca, 'b', {n: 10, d: 1}).eq;
+var cz = E.play(E.play(cb, {kind: 'name', args: ['z', {tex: 'cos 60', text: 'cos 60', value: {n: 1, d: 2}}]}).eq,
+                {kind: 'substitute', args: ['z', {n: 1, d: 2}, true]}).eq;
+check(cz.right[2].n === -2 && cz.right[2].h.length === 3, 'cos 60\u00b0 tapped in: -2 \u00d7 16 \u00d7 10 \u00d7 \u00bd');
+var all = E.multiply(cz, cz.right[2].id);
+check(all.ok && all.eq.right[2].n / all.eq.right[2].d === -160 && !all.eq.right[2].h, 'tap the term: everything multiplies, -320/2');
+var sq = E.multiply(cz, cz.right[0].id);
+check(sq.ok && sq.eq.right[0].n === 256 && sq.label === '16\u00b2 = 256', '16\u00b2 = 256 on a tap');
+
+// A negative number for -x is held too: -(-3).
+var neg = E.substitute(E.make({left: [{n: -1, v: 'x'}], right: [{n: 5}]}), 'x', {n: -3, d: 1}).eq;
+check(neg.left[0].h && neg.left[0].h[0].n === -3, '-x with x = -3: held as -(-3)');
+
+// \u03c0 is a named constant (touchmaths shapes): an answer may keep it, and
+// a value may carry it (the area 25\u03c0).
+var PI = {Q: {tex: '\\pi', text: '\u03c0', constant: true}};
+var cyl = E.make({left: [{n: 1, v: 'V'}], right: [{n: 1, l: {Q: 1, r: 2, h: 1}}], names: PI, values: {}});
+check(!E.solved(cyl), 'V = \u03c0r\u00b2h is not an answer: r and h are still letters');
+var cylIn = E.substitute(E.substitute(cyl, 'r', {n: 3, d: 1}).eq, 'h', {n: 5, d: 1}).eq;
+check(!E.solved(cylIn), '3\u00b2 \u00d7 5\u03c0 is not an answer until it is multiplied');
+var cylDone = E.solved(E.multiply(cylIn, cylIn.right[0].id).eq);
+check(cylDone && cylDone.value === '45Q', 'V = 45\u03c0 is an answer, in terms of \u03c0');
+var circ = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, l: {Q: 1, r: 2}}], names: PI, values: {}, positive: true,
+                   subject: 'r', goal: 'subject'});   // r the subject: \u03c0 moves across like any letter
+var byArea = E.substitute(circ, 'A', {n: 25, d: 1, l: {Q: 1}});
+check(byArea.ok && byArea.label === 'A = 25\u03c0' && byArea.eq.left[0].l.Q === 1, 'A = 25\u03c0 goes in with its \u03c0');
+var noPi = E.divide(byArea.eq, byArea.eq.right[0].id, 'top');
+check(noPi.ok && E.bodyText(noPi.eq.left[0]) === '25', '\u00f7 \u03c0 both sides: 25 = r\u00b2');
+
+// A working-out board (touchmaths perimeter: s = 25 - x - (x + 2)) is solved
+// only once worked right out: no brackets, no like terms.
+var work = E.make({left: [{n: 1, v: 's'}], right: [{n: 25}, {n: -1, v: 'x'},
+                   {k: -1, terms: [{n: 1, v: 'x'}, {n: 2}]}], subject: 's', goal: 'subject', simplest: true});
+check(!E.solved(work), 's = 25 - x - (x + 2) is not worked out yet');
+var plainSubject = E.make({left: [{n: 1, v: 's'}], right: [{n: 25}, {n: -1, v: 'x'},
+                           {k: -1, terms: [{n: 1, v: 'x'}, {n: 2}]}], subject: 's', goal: 'subject'});
+check(!!E.solved(plainSubject), 'without simplest, a subject board takes it as it stands');
+var sums = E.make({left: [{n: 1, v: 's'}], right: [{n: 17}, {n: -7}], subject: 's', goal: 'subject', simplest: true});
+check(!E.solved(sums), 's = 17 - 7 waits for the subtraction');
 
 // Loaded the way a page loads it (no module), the engine must publish
 // itself as AlgebraEngine. (2026-11-29: a function named root hid the

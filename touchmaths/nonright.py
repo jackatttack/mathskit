@@ -17,21 +17,25 @@ Only angles whose cos or sin is a simple fraction, and sides that make the
 answer whole (see WHOLE), so the board ends on a whole number. The sine
 rule needs decimals almost always, so it waits for numberkit.
 
-On the board the cos or sin is a named letter (z or s) drawn as cos 60°
-and worth its value: a tap turns it into 1/2 (algebrakit's valueMove), as
-in trig.py.
+On the board the cos or sin is a named letter (z or s) drawn as cos C
+until the student drags the angle on as a chip (C = 60°, named.py); it is
+then cos 60° and worth its value: a tap turns it into 1/2 (algebrakit's
+valueMove), as in trig.py.
 
 Beyond contracts.py, a question has:
     points       corners [x, y], y down, clockwise: the angle C, the top, the right
     angles       one: the angle given, at corner 0
     sides        s1 (C to the top) is b, s2 (opposite C) is c, s3 (along the
                  bottom) is a; given ones carry their chip letter
-    chips        [{letter, n, d, tex}] the values given
+    chips        [{letter, n, d, tex}] the values given, then the angle
+                 (named.angle_chip: C = 60°)
     colours      {a, b, c, A, and the named letter: colour}
     target       the letter to find; answer its value
 """
 import html
 import math
+
+from . import named
 
 # ---- Settings (editable) --------------------------------------------------
 DRAW_BOX = (280, 200)
@@ -44,6 +48,7 @@ UNIT = 'cm'
 COLOURS = {'a': '#2dd4bf', 'b': '#c084fc', 'c': '#facc15', 'A': '#3fb950'}
 TONES = {'a': 1, 'b': 2, 'c': 3}
 NAMED_COLOUR = '#f0883e'      # cos 60°, sin 30° on the board (as trig's ratios)
+ANGLE_TEX, ANGLE_TEXT = 'C', 'C'   # the angle's name in the rules: cos C, ½ab sin C
 
 # ---- Rules (do not tune) ---------------------------------------------------
 KINDS = ('cosine60', 'cosine120', 'area', 'area_side')
@@ -84,11 +89,13 @@ def cosine_question(rng, degrees):
     if rng.random() < 0.5:
         a, b = b, a                           # either side along the bottom
     function, value = EXACT[degrees]
-    named = named_tex(function, degrees)
+    given = named_tex(function, degrees)
+    waiting = named.waiting(function, ANGLE_TEX, ANGLE_TEXT)
     colours = dict(COLOURS, z=NAMED_COLOUR)
     sides = make_sides({'b': (str(b), 'b'), 'c': ('x', None), 'a': (str(a), 'a')})
-    formula = 'c^2 = a^2 + b^2 - 2ab%s' % named
-    caption = ('Drag each length onto its letter, then tap %s' % maths(named))
+    formula = 'c^2 = a^2 + b^2 - 2ab%s' % waiting['tex']
+    caption = ('Drag each length onto its letter and %s onto %s, then tap %s'
+               % (maths('%d^{\\circ}' % degrees), maths(ANGLE_TEX), maths(given)))
     return {
         'id': 'nonright.cosine%d' % degrees,
         'topic': 'cosine',
@@ -96,7 +103,7 @@ def cosine_question(rng, degrees):
         'pad': list(PAD),
         'angles': [angle(degrees)],
         'sides': sides,
-        'chips': [chip('a', a), chip('b', b)],
+        'chips': [chip('a', a), chip('b', b), named.angle_chip('z', function, degrees, value, ANGLE_TEX, ANGLE_TEXT)],
         'colours': colours,
         'target': 'c',
         'statement': ('<span data-tex="%s" data-tm-formula></span><br>Find the length of the side marked %s.'
@@ -112,8 +119,7 @@ def cosine_question(rng, degrees):
         ],
         'board': {'kind': 'algebra', 'equation': COSINE_FORMULA, 'letters': 'abcz', 'colours': colours,
                   'positive': True,
-                  'names': {'z': {'tex': named, 'text': '%s %d°' % (function, degrees)}},
-                  'values': {'z': {'n': value[0], 'd': value[1]}}},
+                  'names': {'z': waiting}, 'values': {}},
     }
 
 
@@ -127,21 +133,23 @@ def area_question(rng, find_side):
             break
     area = a * b // 4                         # 1/2 ab sin C, sin C = 1/2
     function, value = EXACT[degrees]
-    named = named_tex(function, degrees)
+    given = named_tex(function, degrees)
+    waiting = named.waiting(function, ANGLE_TEX, ANGLE_TEXT)
+    angle_chip = named.angle_chip('s', function, degrees, value, ANGLE_TEX, ANGLE_TEXT)
     colours = dict(COLOURS, s=NAMED_COLOUR)
-    formula = 'A = \\frac{1}{2}ab%s' % named
+    formula = 'A = \\frac{1}{2}ab%s' % waiting['tex']
     if find_side:
         sides = make_sides({'b': ('x', None), 'c': ('', None), 'a': (str(a), 'a')})
-        chips = [chip('A', area), chip('a', a)]
+        chips = [chip('A', area), chip('a', a), angle_chip]
         ask = ('The area is %s %s². Find the length of the side marked %s.'
                % (maths(area, chip='A'), UNIT, maths('x')))
-        target, answer, word = 'b', b, 'Drag the area and the length onto their letters, then tap %s'
+        target, answer, word = 'b', b, 'Drag the area and the length onto their letters and %s onto %s, then tap %s'
         named_ones = names('a', 'b')
     else:
         sides = make_sides({'b': (str(b), 'b'), 'c': ('', None), 'a': (str(a), 'a')})
-        chips = [chip('a', a), chip('b', b)]
+        chips = [chip('a', a), chip('b', b), angle_chip]
         ask = 'Find the area of the triangle.'
-        target, answer, word = 'A', area, 'Drag each length onto its letter, then tap %s'
+        target, answer, word = 'A', area, 'Drag each length onto its letter and %s onto %s, then tap %s'
         named_ones = names('a', 'b')
     return {
         'id': 'nonright.%s%d' % ('area_side' if find_side else 'area', degrees),
@@ -161,13 +169,13 @@ def area_question(rng, find_side):
             {'kind': 'name', 'names': named_ones,
              'caption': '%s and %s are the two sides either side of the %d° angle'
                         % (toned('a'), toned('b'), degrees)},
-            {'kind': 'drop', 'from': 'formula', 'caption': word % maths(named)},
+            {'kind': 'drop', 'from': 'formula',
+             'caption': word % (maths('%d^{\\circ}' % degrees), maths(ANGLE_TEX), maths(given))},
             {'kind': 'chips'},
         ],
         'board': {'kind': 'algebra', 'equation': AREA_FORMULA, 'letters': 'Aabs', 'colours': colours,
                   'positive': True,
-                  'names': {'s': {'tex': named, 'text': '%s %d°' % (function, degrees)}},
-                  'values': {'s': {'n': value[0], 'd': value[1]}}},
+                  'names': {'s': waiting}, 'values': {}},
     }
 
 
@@ -204,7 +212,8 @@ def names(*letters):
 
 def angle(degrees):
     return {'id': 'C', 'at': 0, 'length': {}, 'text': str(degrees),
-            'pieces': [{'tex': str(degrees), 'family': ''}], 'given': True, 'from': None}
+            'pieces': [{'tex': str(degrees), 'family': ''}], 'given': True, 'from': None,
+            'chip': named.ANGLE_KEY}
 
 
 def chip(letter, value):

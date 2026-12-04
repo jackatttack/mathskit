@@ -113,7 +113,8 @@ class Colours:
 # ---- TeX to Typst maths -------------------------------------------------------------------
 FUNCTIONS = ('sin', 'cos', 'tan')
 SYMBOLS = {'times': 'times', 'cdot': 'dot.op', 'div': 'div', 'pm': 'plus.minus', 'circ': 'degree',
-           'circle': 'degree', 'degree': 'degree', 'quad': 'quad', ',': 'thin', ';': 'med', ' ': 'space'}
+           'circle': 'degree', 'degree': 'degree', 'quad': 'quad', ',': 'thin', ';': 'med', ' ': 'space',
+           'pi': 'pi', 'theta': 'theta'}   # Greek letters (shapes.py writes answers in terms of \pi)
 DROPPED = ('displaystyle', 'textstyle', 'left', 'right')
 CHARACTERS = {'+': '+', '-': '-', '\u2212': '-', '=': '=', '(': '(', ')': ')', ',': ',', '<': '<',
               '>': '>', '/': 'slash', '.': '.', '\u2026': '...', '\u00b0': 'degree', '|': '|', '!': '!'}
@@ -377,15 +378,19 @@ def figure_typst(question, figure, colours):
     count = len(points)
     body = []
     if not question.get('open'):
+        outline = [points[i] for i in question['outline']] if question.get('outline') else points
         body.append('  place(polygon(fill: rgb("%s"), stroke: none, %s))'
-                    % (FIGURE_FILL, ', '.join(at(p) for p in points)))
+                    % (FIGURE_FILL, ', '.join(at(p) for p in outline)))
+    for curve in question.get('curves') or []:      # circles and arcs (shapes.py)
+        along = [points[i] for i in curve['points']]
+        body += [segment(a, b, dashed=curve.get('dashed')) for a, b in zip(along, along[1:])]
     geometry = {}
     for side in question['sides']:
         a, b = points[side['a']], points[side['b']]
         dx, dy = b[0] - a[0], b[1] - a[1]
         size = math.hypot(dx, dy) or 1
         geometry[side['id']] = {'a': a, 'b': b, 'size': size, 't': (dx / size, dy / size), 'n': (dy / size, -dx / size)}
-        body.append(segment(a, b))
+        body.append(segment(a, b, dashed=side.get('dashed')))
     marks = []
     if question.get('right_angle') is not None:
         marks.append((question['right_angle'], None, None))

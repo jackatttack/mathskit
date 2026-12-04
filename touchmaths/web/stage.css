@@ -9,6 +9,8 @@
 .tm-side { stroke: var(--muted); stroke-width: 3; stroke-linecap: round;
            transition: stroke 200ms, stroke-width 200ms; }
 .tm-side.tm-lit { stroke: var(--accent); stroke-width: 6; }
+.tm-side.tm-dashed { stroke-dasharray: 7 6; stroke-width: 2; }   /* a height, a hidden edge (shapes.py) */
+.tm-curve { fill: none; }
 .tm-arc { fill: none; stroke: var(--muted); stroke-width: 2.5; transition: stroke 200ms, stroke-width 200ms; }
 .tm-arc.tm-lit { stroke: var(--accent); stroke-width: 5; }
 .tm-angle-label::after { content: '\00b0'; color: var(--muted); }
@@ -25,7 +27,9 @@
 .tm-name.tm-tone-2 { color: var(--tm-tone-2); }
 .tm-name.tm-tone-3 { color: var(--tm-tone-3); }
 .tm-note { font-size: 14px; color: var(--muted); }
-.tm-pick { cursor: pointer; }
+.tm-pick { cursor: pointer; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.tm-pick.tm-grabbed { box-shadow: 0 0 0 3px var(--accent); }   /* held: one question coming (choose.js) */
+.tm-choose-tools { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 10px; }
 .tm-labels { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
 .tm-label { position: absolute; white-space: nowrap; opacity: 0; transition: opacity 260ms; }
 .tm-label.tm-shown { opacity: 1; }
@@ -177,3 +181,7 @@
   .tm-seq-n { font-size: 18px; }
   .tm-hop-label { font-size: 18px; top: -25px; }
 }
+/* A side taken as a tap while naming sides (figure.js name, ask): wide and unseen. */
+.tm-side-hit { stroke: transparent !important; stroke-width: 28 !important; fill: none; pointer-events: stroke; animation: none !important; }
+/* Forward hidden: tapping the question or the picture steps on (stage.js tapPicture). */
+.tm-forward { display: none; }

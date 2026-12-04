@@ -2,20 +2,22 @@
    Role: present · Part of: touchmaths/figure
    Takes: a question with points, sides and (optionally) angles
    (touchmaths/perimeter.py and angles.py describe them; pythagoras.py
-   adds right_angle). Registers four step kinds with TouchStage (stage.js):
+   adds right_angle; shapes.py adds outline, curves and dashed sides). Registers four step kinds with TouchStage (stage.js):
 
      figure   draws the shape: each side a line, each angle an arc; the
               given labels show (side labels outside their side, angle
               labels inside their corner)
-     imply    {side}: a side worked out from others. The sides involved
+     imply    {side, hold, caption}: a side worked out from others. The sides involved
               colour by role (parts teal and purple, the whole yellow), the
               source sides lift off as bars and slide straight onto the
               missing side's line, and the caption shows the working in the
               same colours. Sum: the parts fill the whole. Difference: the
               leftover is the missing side. The marks stay until the next tap
-     name     {names: {side id: {name, tone}}, caption}: each side gets its
-              name (a, b, c) inside the shape beside it, in its tone, and
-              the side colours to match; the names stay
+     name     {names: {side id: {name, tone}}, caption, ask (optional)}:
+              each side gets its name (a, b, c) inside the shape beside it,
+              in its tone, and the side colours to match; the names stay.
+              ask [{side, prompt, sides, why: {side id: why}, reveal}]: the student
+              taps those sides first, in turn (kit.ask on the lines)
      gather   {caption, items (optional: label ids, default every side)}:
               each item's mark lights up in turn and its label's pieces fly
               down into item + item + ... = total; the total flies down out
@@ -46,6 +48,7 @@
   var RIGHT_ANGLE = 13;      // drawing units: the side of the square marking a right angle
   var NAME_GAP = 16;         // drawing units inside a side for its name (a, b, c)
   var NAME_SLIDES = [0, 0.2, -0.2, 0.35, -0.35];   // shares of a side a name may slide along it
+  var NAME_ASK_MS = 900;     // a side named by a tap, before the next ask
   var EXTEND = 74;           // drawing units a side carries on past its corner, for an exterior angle
   var EXTERIOR_ARC = 28;     // drawing units: the arc marking an exterior angle
   var EXTERIOR_LABEL = 50;   // drawing units from the corner to an exterior angle's label
@@ -170,10 +173,20 @@
     var drawing = kit.svg('svg', {viewBox: [frame.minX, frame.minY, frame.width, frame.height].join(' ')}, figure);
     parts.drawing = drawing;
     // An open figure (part of a polygon: q.open) has its sides but no fill.
+    // q.outline (point indexes) fills only those points, so a figure can
+    // hold points off its edge: a circle's centre, a triangle's foot.
     if (!q.open) {
+      var outline = q.outline ? q.outline.map(function (i) { return q.points[i]; }) : q.points;
       kit.svg('polygon', {'class': 'tm-shape',
-                          points: q.points.map(function (p) { return p.join(','); }).join(' ')}, drawing);
+                          points: outline.map(function (p) { return p.join(','); }).join(' ')}, drawing);
     }
+    // Curves (a circle, an arc, a cylinder's ellipses): point indexes drawn
+    // as one line, unlabelled; dashed ones are hidden edges.
+    (q.curves || []).forEach(function (curve) {
+      kit.svg('polyline', {'class': 'tm-side tm-curve' + (curve.dashed ? ' tm-dashed' : ''),
+                           points: curve.points.map(function (i) { return q.points[i].join(','); }).join(' ')},
+              drawing);
+    });
     var labels = kit.make('div', 'tm-labels', figure);
 
     q.sides.forEach(function (side) {
@@ -181,8 +194,9 @@
       var dx = b[0] - a[0], dy = b[1] - a[1], size = Math.sqrt(dx * dx + dy * dy) || 1;
       // Along the side, and its outward normal (a clockwise edge, y down: (dy, -dx)).
       parts.geometry[side.id] = {a: a, b: b, size: size, t: [dx / size, dy / size], n: [dy / size, -dx / size]};
-      parts.marks[side.id] = kit.svg('line', {'class': 'tm-side', x1: a[0], y1: a[1], x2: b[0], y2: b[1]}, drawing);
-      parts.markClass[side.id] = 'tm-side';
+      var sideClass = side.dashed ? 'tm-side tm-dashed' : 'tm-side';   // a height, a hidden edge
+      parts.marks[side.id] = kit.svg('line', {'class': sideClass, x1: a[0], y1: a[1], x2: b[0], y2: b[1]}, drawing);
+      parts.markClass[side.id] = sideClass;
       var label = kit.make('span', 'tm-label', labels);
       side.pieces.forEach(function (item) { kit.piece(item, label); });
       if (side.chip) { label.setAttribute('data-tm-chip', side.chip); }   // its chip flies from here
@@ -361,6 +375,7 @@
     var into = unit(u1[0] + u2[0], u1[1] + u2[1]);
     var label = kit.make('span', 'tm-label tm-angle-label', labels);
     angle.pieces.forEach(function (item) { kit.piece(item, label); });
+    if (angle.chip) { label.setAttribute('data-tm-chip', angle.chip); }   // its chip (θ = 30°) flies from here
     label.style.transform = 'translate(-50%,-50%)';
     label.style.webkitTransform = label.style.transform;
     parts.labels[angle.id] = label;
@@ -480,10 +495,13 @@
   // The source sides become bars and slide straight onto the line the
   // missing side lies on: for parallel sides that lines them up exactly,
   // so the parts fill the whole (sum) or leave the missing part (difference).
-  function imply(parts, side, quick, done) {
+  function imply(parts, side, quick, done, step) {
     var target = parts.labels[side.id];
-    kit.caption(parts, side.from.note);
-    if (quick) { kit.show(target); done(); return; }
+    // hold: the side is worked out on a board next (perimeter.py working),
+    // so its label waits for the carry, and the caption says what to work out.
+    var hold = !!(step && step.hold);
+    kit.caption(parts, (step && step.caption) || side.from.note);
+    if (quick) { if (!hold) { kit.show(target); } done(); return; }
     var tones = side.from.tones || {};
     tone(parts, tones);
     var line = parts.geometry[side.id];
@@ -502,7 +520,7 @@
         bar.el.setAttribute('x2', bar.source.b[0] + bar.dx * t);
         bar.el.setAttribute('y2', bar.source.b[1] + bar.dy * t);
       });
-    }, function () { kit.show(target); done(); }, false);
+    }, function () { if (!hold) { kit.show(target); } done(); }, false);
   }
 
   function itemsOf(q, ids) {
@@ -556,19 +574,19 @@
   // the other names: slid along the side, then further in, when it would
   // sit on one.
   function name(parts, q, step, quick, done) {
-    kit.caption(parts, step.caption);
     // A second naming (the next triangle) replaces the first.
     (parts.nameTags || []).forEach(function (old) { if (old.parentNode) { old.parentNode.removeChild(old); } });
     parts.nameTags = [];
     var centre = namedCentre(q, step.names);
-    var tones = {}, placed = [];
+    var tones = {}, placed = [], tagged = {};
     for (var lid in parts.labels) {
       if (parts.labels.hasOwnProperty(lid) && parts.labels[lid].classList.contains('tm-shown')) {
         placed.push(parts.labels[lid].getBoundingClientRect());
       }
     }
-    for (var id in step.names) {
-      if (!step.names.hasOwnProperty(id)) { continue; }
+    function putTag(id) {
+      if (tagged[id] || !step.names.hasOwnProperty(id)) { return; }
+      tagged[id] = true;
       var entry = step.names[id], g = parts.geometry[id];
       tones[id] = entry.tone;
       var tag = kit.make('span', 'tm-name tm-tone-' + entry.tone, parts.nameLayer);
@@ -590,9 +608,43 @@
       if (!spot) { putLabel(tag, mid[0] + inward[0] * NAME_GAP, mid[1] + inward[1] * NAME_GAP, parts.frame); }
       placed.push(tag.getBoundingClientRect());
       kit.show(tag);
+      if (!quick) { mark(parts, id, 'tm-tone-' + entry.tone); }
     }
-    if (!quick) { tone(parts, tones); }
-    kit.later(LABEL_MS * 2, done, quick);
+    // Asked first (2026-12-04: naming sides is the student's step):
+    // step.ask [{side, prompt, why: {side id: why}}], in turn. Every side of
+    // the triangle takes a tap (a wide, unseen line over it); the right one
+    // gets its name, a wrong one says what it is.
+    var asked = step.ask || [];
+    function next(index) {
+      if (index >= asked.length) { finish(); return; }
+      var entry = asked[index];
+      kit.caption(parts, entry.prompt);
+      var drawing = parts.marks[entry.side].parentNode;
+      var options = (entry.sides || Object.keys(step.names)).map(function (id) {
+        var g = parts.geometry[id];
+        var hit = kit.svg('line', {'class': 'tm-side-hit', x1: g.a[0], y1: g.a[1], x2: g.b[0], y2: g.b[1]}, drawing);
+        return {el: hit, id: id, why: (entry.why || {})[id] || null};
+      });
+      kit.ask(parts, options, entry.side, function () {
+        options.forEach(function (option) { if (option.el.parentNode) { option.el.parentNode.removeChild(option.el); } });
+        putTag(entry.side);
+        if (entry.reveal) { kit.caption(parts, entry.reveal); }
+        kit.later(NAME_ASK_MS, function () { next(index + 1); }, quick);
+      }, quick);
+    }
+    function finish() {
+      kit.caption(parts, step.caption);
+      Object.keys(step.names).forEach(putTag);
+      if (!quick) { tone(parts, tones); }
+      kit.later(LABEL_MS * 2, done, quick);
+    }
+    next(0);
+  }
+
+  // Side hits are removed when the step goes (a tap may not have come).
+  function clearName(parts) {
+    var hits = parts.stage.querySelectorAll('.tm-side-hit');
+    for (var i = 0; i < hits.length; i++) { hits[i].parentNode.removeChild(hits[i]); }
   }
 
   // An answer carried from the board onto the figure: the solved line
@@ -606,7 +658,8 @@
     kit.later(CARRY_MS, function () {
       if (label) {
         label.innerHTML = '';
-        kit.piece({tex: step.tex, family: ''}, label);
+        // Its pieces when it has them (a side the gather flies piece by piece).
+        (step.pieces || [{tex: step.tex, family: ''}]).forEach(function (piece) { kit.piece(piece, label); });
         label.setAttribute('data-tm-chip', step.key);
         kit.show(label);
         if (!quick) { light(parts, [step.side], true); }
@@ -688,9 +741,9 @@
 
   T.step('figure', {build: build, clear: clear,
                     play: function (parts, q, step, quick, done) { setup(parts, q, quick, done); }});
-  T.step('imply', {play: function (parts, q, step, quick, done) { imply(parts, sideById(q, step.side), quick, done); }});
+  T.step('imply', {play: function (parts, q, step, quick, done) { imply(parts, sideById(q, step.side), quick, done, step); }});
   T.step('gather', {play: function (parts, q, step, quick, done) { gather(parts, q, step, quick, done); }});
-  T.step('name', {play: name});
+  T.step('name', {play: name, clear: clearName});
   T.step('carry', {play: carry});
   T.step('split', {play: split});
   T.step('trace', {play: trace});

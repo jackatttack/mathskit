@@ -53,6 +53,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
                              everywhere: v = u + at, t = 5 -> v = u + 5a
     root(eq, id)             square root both sides, for lengths (a board
                              with positive): c\u00b2 = 25 -> c = 5
+    name(eq, letter, input)  a named letter takes its input: S drawn as
+                             sin \u03b8 becomes sin 30\u00b0, worth 1/2 on a tap
     available(eq, id)        every valid move for one item
     solved(eq), finished(eq) the answer, or the goal reached
 */
@@ -158,7 +160,105 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function number(n, d) { return {n: n, d: d, l: {}}; }
 
   // A term with this id and the value of monomial m.
-  function termOf(id, m) { return {id: id, n: m.n, d: m.d, l: copyLetters(m.l)}; }
+  function termOf(id, m) {
+    var t = {id: id, n: m.n, d: m.d, l: copyLetters(m.l)};
+    if (m.h && m.h.length) { t.h = m.h.map(function (f) { return {n: f.n, d: f.d, p: f.p, v: f.v}; }); }
+    return t;
+  }
+
+  // --- Held numbers -----------------------------------------------------------
+  //
+  // A number put in for a letter never multiplies by itself (2026-12-04,
+  // Jack: it is a step the student acknowledges). A term keeps the numbers
+  // it is waiting to multiply as held factors, t.h: [{n, d, p, v}] (value
+  // n/d to the power p, from letter v), drawn 2 \u00d7 3w or 16\u00b2. The
+  // student multiplies them (multiply: a tap, or one dragged onto another)
+  // or drags one across = to divide both sides by it. Until then the term
+  // takes part in nothing else: collect, factorise, expand and the rest say
+  // to multiply first.
+
+  function held(item) { return !!(item && isTerm(item) && item.h && item.h.length); }
+
+  function heldValue(f) { return power({n: f.n, d: f.d}, f.p || 1); }
+
+  function heldText(f) {
+    var body = numberText(f.n, f.d).replace('-', MINUS);
+    if (f.n < 0) { body = '(' + body + ')'; }
+    return (f.p || 1) > 1 ? body + (SUPERSCRIPTS[f.p] || '^' + f.p) : body;
+  }
+
+  // The factors a held term multiplies: its coefficient (index 0) and each
+  // held number (1, 2...).
+  function factorsText(t) {
+    var parts = [numberText(t.n, t.d).replace('-', MINUS)];
+    (t.h || []).forEach(function (f) { parts.push(heldText(f)); });
+    if (Math.abs(t.n) === 1 && t.d === 1) { parts[0] = t.n < 0 ? MINUS : ''; }
+    return parts.filter(Boolean).join(' ' + TIMES + ' ');
+  }
+
+  // A term whose coefficient is just 1 (or -1) takes its first plain,
+  // positive held number as its coefficient: 1 x 3w reads 3w, -1 x 3 is
+  // -3. A negative stays held: -(-3) is the student's to work out.
+  function settle(t) {
+    while (held(t) && Math.abs(t.n) === 1 && t.d === 1 && (t.h[0].p || 1) === 1 && t.h[0].n > 0) {
+      var first = t.h.shift();
+      var made = normal(t.n * first.n, first.d);
+      t.n = made.n;
+      t.d = made.d;
+    }
+    if (t.h && !t.h.length) { delete t.h; }
+    return t;
+  }
+
+  function absoluteHeld(t) { return {n: Math.abs(t.n), d: t.d, h: t.h}; }
+
+  function multiplyFirst(item) {
+    return fail('Multiply ' + factorsText(item) + ' first.');
+  }
+
+  function firstHeld(items) {
+    var found = null;
+    function walk(item) {
+      if (found) { return; }
+      if (isGroup(item)) { item.terms.concat(item.under || []).forEach(walk); }
+      else if (isProduct(item)) { item.factors.forEach(walk); }
+      else if (held(item)) { found = item; }
+    }
+    items.forEach(walk);
+    return found;
+  }
+
+  // Multiply held factors of a term: a and b (indexes, 0 the coefficient)
+  // into one, or every factor into the coefficient when a is not given.
+  function multiply(eq, id, a, b) {
+    var found = find(eq, id);
+    if (!found || !isTerm(found.term)) { return fail('That piece is not in the equation.'); }
+    if (!held(found.term)) { return fail('There is nothing to multiply there.'); }
+    var out = copy(eq);
+    var t = find(out, id).term;
+    var before = factorsText(t);
+    var factors = [{n: t.n, d: t.d, p: 1}].concat(t.h);
+    var picked = a === undefined || a === null ? factors.map(function (f, i) { return i; })
+                                                : [Math.min(a, b), Math.max(a, b)];
+    if (picked.some(function (i) { return i < 0 || i >= factors.length; }) || picked[0] === picked[1]) {
+      return fail('Pick two numbers in the same term.');
+    }
+    var made = {n: 1, d: 1};
+    picked.forEach(function (i) { var v = heldValue(factors[i]); made = normal(made.n * v.n, made.d * v.d); });
+    var shown = picked.filter(function (i) { return i > 0 || !(Math.abs(t.n) === 1 && t.d === 1); })
+                      .map(function (i) { return i === 0 ? numberText(t.n, t.d).replace('-', MINUS) : heldText(factors[i]); });
+    if (Math.abs(t.n) === 1 && t.d === 1 && t.n < 0 && picked[0] === 0) { shown[0] = MINUS + shown[0]; }
+    var label = shown.join(' ' + TIMES + ' ') + ' = ' + byText(made.n, made.d);
+    var into = {n: made.n, d: made.d, p: 1};
+    var kept = factors.filter(function (f, i) { return picked.indexOf(i) < 0; });
+    kept.splice(picked[0], 0, into);
+    t.n = kept[0].n;
+    t.d = kept[0].d;
+    t.h = kept.slice(1);
+    settle(t);
+    if (picked.length === 1 || before === factorsText(t)) { return fail('There is nothing to multiply there.'); }
+    return done(out, label, 'multiply ' + label, {multiplied: [id]});
+  }
 
   // One letter to the first power: {x: 1}.
   function single(v) { var l = {}; l[v] = 1; return l; }
@@ -183,7 +283,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
 
   function isOne(item) {
     var f = ratio(item);
-    return f.n === f.d && (!isGroup(item) || !hasLetters(item.k));
+    return f.n === f.d && !held(item) && (!isGroup(item) || !hasLetters(item.k));
   }
 
   function like(a, b) { return isTerm(a) && isTerm(b) && sameLetters(a, b); }
@@ -231,8 +331,10 @@ show for a moment before the result settles (3 x x + 3 x 4).
     eq.subject = shape.subject || null;
     eq.tagLetters = !!shape.colours;
     eq.positive = !!shape.positive;
+    eq.simplest = !!shape.simplest;   // a subject board solved only once worked right out (simplest)
     // Named letters: a letter written as something else (S as sin 30\u00b0),
-    // {letter: {tex, text}}, with its value {letter: {n, d}}: a tap puts the
+    // {letter: {tex, text, constant}} (constant: \u03c0, which an answer may
+    // keep: solved), with its value {letter: {n, d}}: a tap puts the
     // value in (valueMove).
     eq.names = shape.names || null;
     eq.values = shape.values || null;
@@ -255,7 +357,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function copy(eq) {
     return {left: eq.left.map(copyItem), right: eq.right.map(copyItem), next: eq.next,
             expression: eq.expression, goal: eq.goal, subject: eq.subject,
-            tagLetters: eq.tagLetters, positive: eq.positive, names: eq.names, values: eq.values};
+            tagLetters: eq.tagLetters, positive: eq.positive, names: eq.names, values: eq.values,
+            simplest: eq.simplest};
   }
 
   // Where an item is: its side, the list it sits in (a side, a bracket's
@@ -370,6 +473,10 @@ show for a moment before the result settles (3 x x + 3 x 4).
       return (size === '1' ? '' : size) +
              item.factors.map(function (f) { return '(' + sideText(f.terms) + ')'; }).join('');
     }
+    if (held(item)) {
+      var lettersPart = lettersText(item);
+      return factorsText({n: Math.abs(item.n), d: item.d, h: item.h}) + (lettersPart === '1' ? '' : lettersPart);
+    }
     return monoText(item);
   }
 
@@ -408,6 +515,9 @@ show for a moment before the result settles (3 x x + 3 x 4).
     var from = find(eq, fromId);
     var to = find(eq, toId);
     if (!from || !to || fromId === toId) { return fail('Pick two different pieces.'); }
+    // Multiply before you add (2026-12-04): 3 + 2 \u00d7 5 is not 5 \u00d7 5.
+    var waiting = held(from.term) ? from.term : held(to.term) ? to.term : null;
+    if (waiting) { return fail('Multiply before you add: ' + factorsText(absoluteHeld(waiting)) + ' first.'); }
     if (!isTerm(from.term) || !isTerm(to.term)) {
       return fail('A bracket cannot be collected. Expand it first.');
     }
@@ -466,6 +576,13 @@ show for a moment before the result settles (3 x x + 3 x 4).
   // A lone bracket divides by its factor. Null with a reason when it cannot.
   function divisor(eq, item, part) {
     var subject = eq.subject;
+    if (isTerm(item) && part && String(part).indexOf('held:') === 0) {
+      var index = +String(part).slice(5);
+      var factor = held(item) && item.h[index - 1];
+      if (!factor) { return {reason: 'That number is not in this term.'}; }
+      var worth = heldValue(factor);
+      return {by: number(worth.n, worth.d), held: index};
+    }
     if (isTerm(item)) {
       var top = {n: item.n, d: 1, l: {}};
       if (subject && item.l[subject] > 0) {
@@ -561,9 +678,11 @@ show for a moment before the result settles (3 x x + 3 x 4).
     } else {
       // The piece dragged away leaves the term: 3x/3 is x, bh/2 times 2 is
       // bh, 2x/3 over 2 is x/3 (reduced: the student chose to remove it).
-      var left = times(mine, inverse(c));
+      // A held number dragged across goes by itself; the rest stay held.
+      var keptHeld = (mine.h || []).filter(function (f, i) { return i !== (d.held || 0) - 1; });
+      var left = d.held ? {n: mine.n, d: mine.d, l: copyLetters(mine.l)} : times(mine, inverse(c));
       var g = gcd(left.n, left.d);
-      out[found.side][0] = termOf(id, {n: left.n / g, d: left.d / g, l: left.l});
+      out[found.side][0] = settle(termOf(id, {n: left.n / g, d: left.d / g, l: left.l, h: keptHeld}));
     }
     var other = out[found.other];
     // A whole side over a letter, or over a number on a subject board, is
@@ -672,6 +791,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     if (found && found.product) { return expand(eq, found.product.id); }   // a bracket of a pair
     if (!found || isTerm(found.term)) { return fail('Only a bracket can be expanded.'); }
     if (found.term.under) { return fail('That fraction has a bracket underneath: multiply it across first.'); }
+    if (firstHeld([found.term])) { return multiplyFirst(firstHeld([found.term])); }
     var out = copy(eq);
     var list = out[found.side];
     var item = list[found.index];
@@ -713,6 +833,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function split(eq, id, factorId) {
     var found = find(eq, id);
     if (!found || !isProduct(found.term)) { return fail('Only two brackets multiplied can be split.'); }
+    if (firstHeld([found.term])) { return multiplyFirst(firstHeld([found.term])); }
     var out = copy(eq);
     var product = out[found.side][found.index];
     var spreadIndex = product.factors[1].id === factorId ? 1 : 0;
@@ -815,6 +936,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       return fail('Those are not all on the same side, outside brackets.');
     }
     if (items.length < 2) { return fail('Factorising needs two or more terms.'); }
+    if (firstHeld(items)) { return multiplyFirst(firstHeld(items)); }
     for (var i = 0; i < items.length; i++) {
       if (!isTerm(items[i])) { return fail('Expand the brackets on that side first.'); }
       if (items[i].d !== 1) { return fail('Simplify the fractions on that side first.'); }
@@ -878,6 +1000,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       return fail('Pick a bracket to factorise inside.');
     }
     if (hasLetters(found.term.k)) { return fail('Expand the bracket first.'); }
+    if (firstHeld([found.term])) { return multiplyFirst(firstHeld([found.term])); }
     var q = quadratic(found.term.terms);
     var pair = q && twoBrackets(q[2], q[1], q[0]);
     if (!pair) { return fail('The inside of that bracket does not factorise into two brackets.'); }
@@ -899,6 +1022,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function simplify(eq, id) {
     var found = find(eq, id);
     if (!found) { return fail('That piece is not in the equation.'); }
+    if (held(found.term)) { return multiplyFirst(found.term); }
     if (!reducible(found.term)) { return fail('That is as simple as it gets.'); }
     var out = copy(eq);
     var t = find(out, id).term;
@@ -984,7 +1108,16 @@ show for a moment before the result settles (3 x x + 3 x 4).
   function substitute(eq, letter, value, now) {
     if (!letter || !value || !value.d) { return fail('Substitute a number for a letter.'); }
     var v = normal(value.n, value.d);
-    if (!now && holdsSquared(eq, letter, v)) { return hold(eq, letter, v); }
+    // A value may carry letters of its own: an area of 25\u03c0 is {n: 25,
+    // d: 1, l: {Q: 1}} with Q named \u03c0 (touchmaths shapes). They join the
+    // term's letters wherever the number goes.
+    var extra = value.l || null;
+    function addLetters(m) {
+      for (var name in (extra || {})) {
+        if (extra.hasOwnProperty(name)) { m.l[name] = (m.l[name] || 0) + extra[name]; if (!m.l[name]) { delete m.l[name]; } }
+      }
+    }
+    if (!now && !extra && holdsSquared(eq, letter, v)) { return hold(eq, letter, v); }
     var out = copy(eq);
     var touched = [], working = {};
     function joined(m, p) {
@@ -993,6 +1126,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       m.n = made.n;
       m.d = made.d;
       delete m.l[letter];
+      if (p > 0) { addLetters(m); }
     }
     function walk(item) {
       if (isGroup(item)) {
@@ -1002,17 +1136,39 @@ show for a moment before the result settles (3 x x + 3 x 4).
       } else if (isProduct(item)) {
         item.factors.forEach(walk);
       } else if (item.l[letter]) {
-        if (item.l[letter] > 0) { working[item.id] = substituteWorking(item, letter, v); }
-        joined(item, item.l[letter]);
+        var p = item.l[letter];
+        if (keeps(item, p)) {
+          // Held, not multiplied: 2w with w = 3 is 2 x 3 until the student
+          // multiplies (see Held numbers).
+          item.h = (item.h || []).concat([{n: v.n, d: v.d, p: p, v: letter}]);
+          delete item.l[letter];
+          addLetters(item);
+          settle(item);
+        } else {
+          if (p > 0) { working[item.id] = substituteWorking(item, letter, v); }
+          joined(item, p);
+        }
         touched.push(item.id);
       }
+    }
+    // A number goes straight in only where nothing multiplies: in place of
+    // the letter of 1w, or under a fraction line. A tap on a held square
+    // (7\u00b2) is the student working it out; now without a name puts it in
+    // at once (a host's own step).
+    var tapped = now && eq.names && eq.names[letter] && eq.names[letter].held;
+    function keeps(item, p) {
+      if (tapped || p < 0 || (now && !(eq.names && eq.names[letter]))) { return false; }
+      return p > 1 || v.n < 0 || held(item) || Math.abs(item.n) !== 1;
     }
     out.left.forEach(walk);
     out.right.forEach(walk);
     if (!touched.length) { return fail('There is no ' + letter + ' here.'); }
     if (out.subject === letter) { out.subject = null; }
     var named = eq.names && eq.names[letter];
-    var label = (named ? named.text : letter) + ' = ' + byText(v.n, v.d);
+    var withLetters = byText(v.n, v.d) + letterNames(extra || {}).map(function (name) {
+      return eq.names && eq.names[name] ? eq.names[name].text : name;
+    }).join('');
+    var label = (named ? named.text : letter) + ' = ' + withLetters;
     if (named && named.held) {
       var worth = power(v, named.held);
       label = named.text + (SUPERSCRIPTS[named.held] || '^' + named.held) + ' = ' + byText(worth.n, worth.d);
@@ -1077,6 +1233,35 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return {kind: 'substitute', args: [letters[0], {n: value.n, d: value.d || 1}, true]};
   }
 
+  // A named letter takes what it is waiting for (trig: S drawn as sin \u03b8;
+  // \u03b8 = 30\u00b0 makes it sin 30\u00b0, worth 1/2 on a tap). The terms do not
+  // change, only the letter's name and value. input: {tex, text, value:
+  // {n, d}, label} (label names the step: '\u03b8 = 30\u00b0').
+  function nameLetter(eq, letter, input) {
+    var named = eq.names && eq.names[letter];
+    if (!named || !input || !input.tex) { return fail('That does not go there.'); }
+    if (eq.values && eq.values[letter]) { return fail(named.text + ' already has its value.'); }
+    var touched = [];
+    function walk(item) {
+      if (isGroup(item)) { item.terms.concat(item.under || []).forEach(walk); }
+      else if (isProduct(item)) { item.factors.forEach(walk); }
+      else if (item.l[letter]) { touched.push(item.id); }
+    }
+    eq.left.forEach(walk);
+    (eq.right || []).forEach(walk);
+    if (!touched.length) { return fail('There is no ' + named.text + ' here.'); }
+    var out = copy(eq);
+    out.names = {};
+    out.values = {};
+    var key;
+    for (key in eq.names) { if (eq.names.hasOwnProperty(key)) { out.names[key] = eq.names[key]; } }
+    for (key in (eq.values || {})) { if (eq.values.hasOwnProperty(key)) { out.values[key] = eq.values[key]; } }
+    out.names[letter] = {tex: input.tex, text: input.text || input.tex};
+    if (input.value) { out.values[letter] = {n: input.value.n, d: input.value.d || 1}; }
+    var label = input.label || out.names[letter].text;
+    return done(out, label, 'substitute ' + label, {substituted: touched}, {});
+  }
+
   // --- Square roots ----------------------------------------------------------
 
   // The square root of n/d when both are square numbers, else null.
@@ -1099,6 +1284,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     if (!found) { return fail('That piece is not in the equation.'); }
     if (found.group || found.product) { return fail(INSIDE); }
     var t = found.term, letter = isTerm(t) ? onlyLetter(t) : null;
+    if (held(t)) { return multiplyFirst(t); }
     if (!letter || t.l[letter] !== 2) { return fail('Only a square, like c\u00b2, can be square rooted.'); }
     if (eq[found.side].length !== 1) { return fail('Get the square on its own first.'); }
     var front = squareRoot(t.n, t.d);
@@ -1149,6 +1335,10 @@ show for a moment before the result settles (3 x x + 3 x 4).
         if (other.id !== id && like(other, item)) { offer({kind: 'collect', args: [id, other.id]}); }
       });
     }
+    if (held(item)) {
+      offer({kind: 'multiply', args: [id]});
+      item.h.forEach(function (f, i) { offer({kind: 'divide', args: [id, 'held:' + (i + 1)]}); });
+    }
     if (isTerm(item)) {
       offer({kind: 'divide', args: [id, 'top']});
       offer({kind: 'divide', args: [id, 'bottom']});
@@ -1184,7 +1374,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     var fns = {across: across, collect: collect, divide: divide, expand: expand, split: split,
                absorb: absorb,
                factorise: factorise, simplify: simplify, swap: swap, reorder: reorder,
-               substitute: substitute, root: rootBoth};
+               substitute: substitute, root: rootBoth, name: nameLetter, multiply: multiply};
     return fns[move.kind].apply(null, [eq].concat(move.args || []));
   }
 
@@ -1203,8 +1393,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
       var letter = onlyLetter(mine[0]);
       if (eq.subject) {
         var free = theirs.length > 0 && theirs.every(function (t) {
-          return !holds(t, eq.subject) && !reducible(t);
-        });
+          return !holds(t, eq.subject) && !reducible(t) && !firstHeld([t]);
+        }) && (!eq.simplest || simplest(theirs));
         if (letter === eq.subject && free) {
           return {letter: letter, value: sideText(theirs), flipped: i === 1,
                   tex: answerTex(eq, letter, theirs)};
@@ -1212,14 +1402,31 @@ show for a moment before the result settles (3 x x + 3 x 4).
         continue;
       }
       var numberAlone = theirs.length === 0 ||
-          (theirs.length === 1 && isTerm(theirs[0]) && !hasLetters(theirs[0]) &&
-           !reducible(theirs[0]));
+          (theirs.length === 1 && isTerm(theirs[0]) && onlyConstants(eq, theirs[0]) &&
+           !reducible(theirs[0]) && !held(theirs[0]));
       if (numberAlone) {
-        var value = theirs.length ? numberText(theirs[0].n, theirs[0].d) : '0';
+        var value = !theirs.length ? '0' :
+            hasLetters(theirs[0]) ? sideText(theirs) : numberText(theirs[0].n, theirs[0].d);
         return {letter: letter, value: value, flipped: i === 1, tex: answerTex(eq, letter, theirs)};
       }
     }
     return null;
+  }
+
+  // Worked right out (eq.simplest, a working-out board: s = 25 - x - (x + 2)
+  // is done at s = 23 - 2x): no brackets left and no two like terms.
+  function simplest(items) {
+    return items.every(function (t, i) {
+      return isTerm(t) && items.every(function (u, j) { return j <= i || !like(t, u); });
+    });
+  }
+
+  // A number, or a number times constants: letters named {constant: true},
+  // such as \u03c0 (touchmaths shapes: 36\u03c0 is an answer, in terms of \u03c0).
+  function onlyConstants(eq, t) {
+    return letterNames(t.l || {}).every(function (name) {
+      return !t.l[name] || !!(eq.names && eq.names[name] && eq.names[name].constant);
+    });
   }
 
   // TeX for an answer, letter = what it equals, with the touch tags taken
@@ -1342,6 +1549,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       var body = typeof shown === 'string' ? sign + shown : signTex(shown.negative, index) + shown.tex;
       return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + body + '}';
     }
+    if (held(t)) { return heldTex(t, sign, index); }
     if (!hasLetters(t)) {
       return '\\htmlData{t=' + t.id + ', f=n}{' + sign + numberTex(Math.abs(t.n), t.d) + '}';
     }
@@ -1361,7 +1569,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     } else {
       stay = lettersTex(t);
     }
-    var bottom = (t.d > 1 ? String(t.d) : '') + powersTex(bottomLetters(t));
+    var bottom = (t.d > 1 ? '\\htmlClass{ak-num}{' + t.d + '}' : '') + powersTex(bottomLetters(t));   // the number underneath in number colour
     var inner;
     if (bottom) {
       var top = (first ? tag + first + '}' : '') + stay + (rest ? tag + rest + '}' : '');
@@ -1374,6 +1582,31 @@ show for a moment before the result settles (3 x x + 3 x 4).
       inner = sign + stay + (rest ? tag + rest + '}' : '');
     }
     return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + inner + '}';
+  }
+
+  // A term holding numbers to multiply: 2 \u00d7 3w, -2 \u00d7 16 \u00d7 10 \u00d7 \u00bd ab,
+  // 16\u00b2, (8 \u00d7 3)/2 over a fraction line. The coefficient is data-c
+  // (index 0), each held number data-m (its term) with data-mi (its index),
+  // and each \u00d7 data-mx (the index of the number after it): a tap on a
+  // \u00d7 multiplies its two neighbours, a number dragged onto another
+  // multiplies them, a number dragged across = divides both sides by it.
+  function heldTex(t, sign, index) {
+    var parts = [];
+    var size = Math.abs(t.n);
+    if (size !== 1) { parts.push('\\htmlData{c=' + t.id + '}{' + String(size) + '}'); }
+    t.h.forEach(function (f, i) {
+      var body = numberTex(Math.abs(f.n), f.d);
+      if (f.n < 0) { body = '(-' + body + ')'; }
+      if ((f.p || 1) > 1) { body = (f.d > 1 ? '\\left(' + body + '\\right)' : body) + '^{' + f.p + '}'; }
+      if (tagging && f.v) { body = '\\htmlData{v=' + f.v + '}{' + body + '}'; }
+      if (parts.length) { parts.push('\\htmlData{mx=' + t.id + ', mi=' + (i + 1) + '}{\\times}'); }
+      parts.push('\\htmlData{m=' + t.id + ', mi=' + (i + 1) + '}{' + body + '}');
+    });
+    var letters = lettersTex(t);
+    var top = parts.join('') + (letters ? '\\,' + letters : '');
+    var bottom = (t.d > 1 ? '\\htmlClass{ak-num}{' + t.d + '}' : '') + powersTex(bottomLetters(t));   // the number underneath in number colour
+    var inner = bottom ? '\\frac{' + top + '}{\\htmlData{u=' + t.id + '}{' + bottom + '}}' : top;
+    return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + sign + inner + '}';
   }
 
   function factorTex(id, negative, index, body) {
@@ -1414,7 +1647,9 @@ show for a moment before the result settles (3 x x + 3 x 4).
       return '\\htmlData{t=' + group.id + ', f=g}{' + signTex(group.k.n < 0, index) +
              '\\frac{' + top + '}{\\htmlData{k=' + group.id + '}{' + partsTex(group.k).bottom + '}}}';
     }
-    var body = isOne(group) ? '' : monoTex(absolute(group.k));
+    // -(x + 2), not -1(x + 2): a factor of 1 or -1 is only its sign.
+    var unit = Math.abs(group.k.n) === group.k.d && isEmpty(group.k.l);
+    var body = unit ? '' : monoTex(absolute(group.k));
     return '\\htmlData{t=' + group.id + ', f=g}{' + factorTex(group.id, group.k.n < 0, index, body) +
            bracketTex(group, ctx, true) + '}';
   }
@@ -1483,7 +1718,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
     isGroup: isGroup, isProduct: isProduct, isTerm: isTerm,
     like: like, family: family, degree: degree, hasLetters: hasLetters,
     across: across, collect: collect, divide: divide, expand: expand, split: split, absorb: absorb,
-    factorise: factorise, simplify: simplify, swap: swap, reorder: reorder, substitute: substitute, root: rootBoth, valueMove: valueMove,
+    factorise: factorise, simplify: simplify, swap: swap, reorder: reorder, substitute: substitute, root: rootBoth, name: nameLetter, multiply: multiply,
+    held: held, valueMove: valueMove,
     available: available, play: play, solved: solved, finished: finished, insideMoves: insideMoves,
     tex: tex, plainTex: plainTex, bodyText: bodyText, cancelSteps: cancelSteps
   };

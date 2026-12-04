@@ -7,12 +7,14 @@ Role: contracts, run · Part of: touchmaths · Pure
     sets.choices()                   [(set id, title, [(level, label)])] for pickers
 
 A set is a title and levels, each a label and make(rng) -> question.
+make() then adds the set's teaching moments (teach.py) and its phases,
+solve and check (phases.py), the same for every set.
 Adding a set: write its generator (a pure module that makes questions in
 the contracts.py shape, script included) and add an entry to SETS. No
 JavaScript, unless it needs a step kind the stage does not have yet.
 """
-from . import (angles, contracts, facts, formulas, nonright, parallel, perimeter, polygons, pythagoras, sequences,
-               trig, two_triangles)
+from . import (angles, contracts, facts, formulas, shapes, nonright, parallel, perimeter, phases, polygons, pythagoras,
+               sequences, teach, trig, two_triangles, variety)
 
 
 def perimeter_level(shape, setup):
@@ -55,8 +57,45 @@ def sequence_level(kind):
     return lambda rng: sequences.question(rng, kind)
 
 
+def shape_level(*kinds):
+    return lambda rng: shapes.question(rng, rng.choice(kinds))
+
+
 def formula_level(keys, setup):
     return lambda rng: formulas.question(rng, rng.choice(keys), setup)
+
+
+def negative_formula_level(setup, tries=60):
+    """A formula with a negative number to put in (v = u + at slowing down, y = mx + c)."""
+    def make(rng):
+        for _ in range(tries):
+            question = formulas.question(rng, rng.choice(formulas.NEGATIVE_KEYS), setup)
+            if any(chip['n'] < 0 for chip in question['chips']):
+                return question
+        raise ValueError('no negative formula question in %d tries' % tries)
+    return make
+
+
+def harder_level(make):
+    """A level's maker made harder: brackets to expand, minus signs, any letter (variety.py)."""
+    return lambda rng: variety.harder(make, rng)
+
+
+def numbers_level(make):
+    """Number focused: one length in x, the rest numbers (variety.py)."""
+    return variety.dressed(make, numbers=True)
+
+
+def negatives_level(make):
+    """Minus signs in the lengths: 90 - x, 3x - 20 (variety.py)."""
+    return variety.dressed(make, negatives=True)
+
+
+# The same three rungs on every set in x (2026-12-04: mostly numbers,
+# negatives and brackets; fractions and decimals wait for numberkit).
+NUMBERS = 'Numbers: one x, the rest numbers'
+NEGATIVES = 'Negatives: minus signs'
+HARDER = 'Harder: brackets to expand, negatives, any letter'
 
 
 # ---- Settings (editable) --------------------------------------------------
@@ -64,46 +103,61 @@ SETS = {
     'perimeter': {
         'title': 'Perimeter',
         'levels': [
-            (1, 'Rectangle, find x', perimeter_level('rectangle', 'find_x')),
-            (2, 'L-shape, find x', perimeter_level('l_shape', 'find_x')),
-            (3, 'Rectangle, x in terms of y', perimeter_level('rectangle', 'in_terms')),
-            (4, 'L-shape, x in terms of y', perimeter_level('l_shape', 'in_terms')),
+            (1, NUMBERS, numbers_level(perimeter_level(None, 'find_x'))),
+            (2, 'Rectangle, find x', perimeter_level('rectangle', 'find_x')),
+            (3, 'L-shape, find x', perimeter_level('l_shape', 'find_x')),
+            (4, 'Rectangle, x in terms of y', perimeter_level('rectangle', 'in_terms')),
+            (5, 'L-shape, x in terms of y', perimeter_level('l_shape', 'in_terms')),
+            (6, NEGATIVES, negatives_level(perimeter_level(None, 'find_x'))),
+            (7, HARDER, harder_level(perimeter_level(None, 'find_x'))),
         ],
     },
     'angles': {
         'title': 'Angles',
         'levels': [
-            (1, 'Triangle, kind numbers', angle_level('triangle', True)),
-            (2, 'Triangle', angle_level('triangle', False)),
-            (3, 'Quadrilateral, kind numbers', angle_level('quadrilateral', True)),
-            (4, 'Quadrilateral', angle_level('quadrilateral', False)),
+            (1, NUMBERS, numbers_level(angle_level(None, False))),
+            (2, 'Triangle, kind numbers', angle_level('triangle', True)),
+            (3, 'Triangle', angle_level('triangle', False)),
+            (4, 'Quadrilateral, kind numbers', angle_level('quadrilateral', True)),
+            (5, 'Quadrilateral', angle_level('quadrilateral', False)),
+            (6, NEGATIVES, negatives_level(angle_level(None, False))),
+            (7, HARDER, harder_level(angle_level(None, False))),
         ],
     },
     'facts': {
         'title': 'Angle facts',
         'levels': [
-            (1, 'On a straight line', facts_level('line')),
-            (2, 'Around a point', facts_level('point')),
-            (3, 'Isosceles triangles', facts_level('isosceles')),
-            (4, 'Any of them', facts_level(*facts.FACTS)),
+            (1, NUMBERS, numbers_level(facts_level(*facts.FACTS))),
+            (2, 'On a straight line', facts_level('line')),
+            (3, 'Around a point', facts_level('point')),
+            (4, 'Isosceles triangles', facts_level('isosceles')),
+            (5, 'Any of them', facts_level(*facts.FACTS)),
+            (6, NEGATIVES, negatives_level(facts_level(*facts.FACTS))),
+            (7, HARDER, harder_level(facts_level(*facts.FACTS))),
         ],
     },
     'parallel': {
         'title': 'Parallel lines',
         'levels': [
-            (1, 'Corresponding and alternate angles', parallel_level('corresponding', 'alternate')),
-            (2, 'Co-interior angles', parallel_level('co-interior')),
-            (3, 'Vertically opposite and on a line', parallel_level('vertical', 'line')),
-            (4, 'Any rule', parallel_level(*parallel.RULES)),
+            (1, NUMBERS, numbers_level(parallel_level(*parallel.RULES))),
+            (2, 'Corresponding and alternate angles', parallel_level('corresponding', 'alternate')),
+            (3, 'Co-interior angles', parallel_level('co-interior')),
+            (4, 'Vertically opposite and on a line', parallel_level('vertical', 'line')),
+            (5, 'Any rule', parallel_level(*parallel.RULES)),
+            (6, NEGATIVES, negatives_level(parallel_level(*parallel.RULES))),
+            (7, HARDER, harder_level(parallel_level(*parallel.RULES))),
         ],
     },
     'polygons': {
         'title': 'Polygons',
         'levels': [
             (1, 'The sum of the interior angles', polygon_level('sum')),
-            (2, 'Find x: angles of a pentagon or hexagon', polygon_level('missing')),
-            (3, 'Sides from the exterior angle', polygon_level('exterior')),
-            (4, 'Sides from the interior angle', polygon_level('interior')),
+            (2, 'Find x, numbers: one x, the rest numbers', numbers_level(polygon_level('missing'))),
+            (3, 'Find x: angles of a pentagon or hexagon', polygon_level('missing')),
+            (4, 'Sides from the exterior angle', polygon_level('exterior')),
+            (5, 'Sides from the interior angle', polygon_level('interior')),
+            (6, 'Find x, negatives: minus signs', negatives_level(polygon_level('missing'))),
+            (7, 'Find x, harder: brackets to expand, negatives, any letter', harder_level(polygon_level('missing'))),
         ],
     },
     'pythagoras': {
@@ -133,9 +187,26 @@ SETS = {
         'title': 'Formulas',
         'levels': [
             (1, 'Work it out: simpler', formula_level(('area', 'ohm', 'perimeter'), 'evaluate')),
-            (2, 'Work it out: any formula', formula_level(formulas.KEYS, 'evaluate')),
+            (2, 'Work it out: any formula', formula_level(formulas.PLAIN_KEYS, 'evaluate')),
             (3, 'Find a letter', formula_level(('area', 'ohm', 'perimeter', 'suvat', 'line'), 'find')),
             (4, 'Find a letter: fractions', formula_level(('speed', 'triangle'), 'find')),
+            (5, 'Negatives: work it out', negative_formula_level('evaluate')),
+            (6, 'Negatives: find a letter', negative_formula_level('find')),
+            (7, 'Brackets: work it out', formula_level(formulas.BRACKET_KEYS, 'evaluate')),
+            (8, 'Brackets: find a letter', formula_level(formulas.BRACKET_KEYS, 'find')),
+        ],
+    },
+    'shapes': {
+        'title': 'Shapes and formulas',
+        'levels': [
+            (1, 'Triangle: the area', shape_level('triangle_area')),
+            (2, 'Triangle: the height from the area', shape_level('triangle_height')),
+            (3, 'Circles: area and circumference (in terms of \u03c0)', shape_level('circle_area', 'circumference')),
+            (4, 'Semicircles (in terms of \u03c0)', shape_level('semicircle_area')),
+            (5, 'Circle: the radius from the area', shape_level('circle_radius')),
+            (6, 'Cuboid: the volume', shape_level('cuboid_volume')),
+            (7, 'Cuboid: a length from the volume', shape_level('cuboid_length')),
+            (8, 'Cylinder: the volume (in terms of \u03c0)', shape_level('cylinder_volume')),
         ],
     },
     'sequences': {
@@ -148,7 +219,8 @@ SETS = {
         ],
     },
 }
-ORDER = ('perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas', 'sequences')
+ORDER = ('perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas', 'shapes',
+         'sequences')
 
 
 def choices():
@@ -167,6 +239,9 @@ def make(set_id, level, rng):
     if not found:
         raise ValueError('%s has no level %r; levels %s' % (set_id, level, ', '.join(str(e[0]) for e in levels)))
     question = found[0][2](rng)
+    # Every set the same way (docs/DESIGN_2026-12-03.txt): its teaching
+    # moments asked, then phased, closed by a solve and a check.
+    question = phases.shape(teach.asks(question))
     question['set'] = set_id
     question['level'] = level
     return contracts.check(question)

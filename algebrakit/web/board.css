@@ -17,6 +17,7 @@
 .ak-live [data-side] { border-radius: 10px; }
 .ak-live [data-t] { border-radius: 8px; padding: 0 2px; }
 [data-f="n"] { color: var(--ak-number); }
+.ak-board .ak-num { color: var(--ak-number); }   /* a number under a fraction line (engine.js termTex) */
 /* A board colouring letters one by one (shape.colours): numbers in front of
    letters take the number colour too. */
 .ak-lettered [data-c] { color: var(--ak-number); }

@@ -14,6 +14,10 @@
    Chips follow the board's equation: a chip whose letter has gone fades
    out, and Undo or Restart on the board brings it back.
 
+   A chip may name a letter instead (chip.name, touchmaths/named.py): the
+   angle θ = 30° dropped on sin θ makes it sin 30° (algebrakit's name
+   move); chip.face is the TeX the chip shows.
+
    This is touchmaths' first rule for one piece dropped on another; more
    join here as kits arrive (numberkit).
 
@@ -65,7 +69,8 @@
       var colour = colours[chip.letter];
       el.setAttribute('data-h', String(index));
       if (colour) { el.style.borderColor = colour; }
-      kit.tex(el, (colour ? '\\textcolor{' + colour + '}{' + chip.letter + '}' : chip.letter) + ' = ' + chip.tex);
+      kit.tex(el, chip.face ||
+              (colour ? '\\textcolor{' + colour + '}{' + chip.letter + '}' : chip.letter) + ' = ' + chip.tex);
       return {chip: chip, el: el, used: false, dx: 0, dy: 0};
     });
   }
@@ -182,7 +187,10 @@
   }
 
   function substitution(item) {
-    return {kind: 'substitute', args: [item.chip.letter, {n: item.chip.n, d: item.chip.d}]};
+    if (item.chip.name) { return {kind: 'name', args: [item.chip.letter, item.chip.name]}; }
+    var value = {n: item.chip.n, d: item.chip.d};
+    if (item.chip.l) { value.l = item.chip.l; }     // 25\u03c0: the value carries \u03c0 (shapes.py)
+    return {kind: 'substitute', args: [item.chip.letter, value]};
   }
 
   function dropped(parts, item) {
@@ -239,6 +247,12 @@
       item.used = !letters[item.chip.letter] || !!held[item.chip.letter];
       item.el.classList.toggle('tm-used', item.used);
     });
+    // Every chip in: the stage lights Solve (stage.js whenChipsUsed).
+    if (parts.whenChipsUsed && !kit.chipsLeft(parts)) {
+      var light = parts.whenChipsUsed;
+      parts.whenChipsUsed = null;
+      light();
+    }
   }
 
   function watch(parts) {

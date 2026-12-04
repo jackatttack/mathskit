@@ -49,6 +49,7 @@ take x away (12 - 2x), so the perimeter's x can come out negative
 (40 - 2x = 28) but never cancels: there is always an x to find.
 """
 import html
+import re
 
 from . import lengths
 
@@ -67,6 +68,7 @@ LARGEST_PART = 14                # ...or longer than this
 
 # ---- Rules (do not tune) ---------------------------------------------------
 SHAPES = ('rectangle', 'l_shape')
+SUB_LETTER = 's'                 # a worked-out side's own board: s = 11 - x - 2
 SETUPS = ('find_x', 'in_terms')
 
 
@@ -125,11 +127,52 @@ def question(rng, shape=None, setup=None):
 def script(sides, board_note):
     """The steps the stage plays (contracts.py): the figure, each
     worked-out side, the sides gathering into one line, then the board."""
+    by_id = {side['id']: side for side in sides}
     steps = [{'kind': 'figure'}]
-    steps += [{'kind': 'imply', 'side': side['id']} for side in sides if side['from']]
+    for side in sides:
+        if side['from']:
+            steps += working(side, by_id)
     steps.append({'kind': 'gather', 'caption': 'Perimeter: add up all the sides'})
     steps.append({'kind': 'board', 'caption': board_note})
     return steps
+
+
+def rescript(question):
+    """The script again from the sides as they are now (variety.py rewrites them)."""
+    question['script'] = script(question['sides'], question['board_note'])
+    return question
+
+
+def working(side, by_id):
+    """A worked-out side's steps. Equal (a rectangle's opposite side): the
+    bars slide across and its label shows. A sum or a difference (
+    2026-12-03: sub-calculations go on the board): the bars slide across,
+    then the working is its own board, s = 11 - x - 2, solved for s, and
+    the answer flies onto the side's label."""
+    how = side['from']['how']
+    if how == 'equal':
+        return [{'kind': 'imply', 'side': side['id']}]
+    first, second = (by_id[name] for name in side['from']['sides'])
+    if how == 'sum':
+        sum_text = '%s + %s' % (first['text'], second['text'])
+    else:
+        bracketed = re.match(r'^\d+\(.*\)$', second['text'])     # 2(x - 3), from variety.py
+        later = second['text'] if len(second['length']) <= 1 or bracketed else '(%s)' % second['text']
+        sum_text = '%s - %s' % (first['text'], later)
+    # Nothing to work out (x and 3 make x - 3): the label just shows.
+    if '(' not in sum_text and len(first['length']) + len(second['length']) <= len(side['length']):
+        return [{'kind': 'imply', 'side': side['id']}]
+    letters = ''.join(sorted(set(SUB_LETTER + ''.join(c for c in sum_text if c.isalpha()))))
+    return [
+        {'kind': 'imply', 'side': side['id'], 'hold': True,
+         'caption': 'The missing side is %s' % maths(sum_text)},
+        {'kind': 'board', 'caption': 'Work out the missing side %s' % maths(SUB_LETTER),
+         'board': {'kind': 'algebra', 'equation': '%s = %s' % (SUB_LETTER, sum_text), 'letters': letters,
+                   'subject': SUB_LETTER, 'simplest': True}},
+        {'kind': 'solve', 'answer': side['text']},
+        {'kind': 'carry', 'side': side['id'], 'key': side['id'], 'tex': side['text'], 'pieces': side['pieces'],
+         'caption': 'The missing side is %s' % maths(side['text'])},
+    ]
 
 
 # ---- Shapes ------------------------------------------------------------------

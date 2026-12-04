@@ -27,7 +27,7 @@ Beyond contracts.py, a question has:
 """
 import html
 
-from . import sketch
+from . import sketch, teach
 
 # ---- Settings (editable) --------------------------------------------------
 DRAW_BOX = (280, 230)
@@ -92,7 +92,8 @@ def question(rng, find='hypotenuse', basic=True):
             {'kind': 'figure'},
             {'kind': 'name', 'names': {side_id: {'name': letter, 'tone': TONES[letter]}
                                        for side_id, letter in names.items()},
-             'caption': 'The hypotenuse %s is the longest side, opposite the right angle' % maths(coloured('c'))},
+             'caption': 'The hypotenuse %s is the longest side, opposite the right angle' % maths(coloured('c')),
+             'ask': teach.side_asks(names, ('c',))},
             {'kind': 'drop', 'from': 'formula', 'caption': caption},
             {'kind': 'chips'},
         ],

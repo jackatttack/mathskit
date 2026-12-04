@@ -36,6 +36,16 @@ each one, and the smokes check thousands. A question:
 
 plus whatever its steps need, named in STEPS.
 
+Phases (docs/DESIGN_2026-12-03.txt): a step may carry phase, one of
+PHASES. Once any step does, every step must, in order: set up, substitute,
+solve, check. A question with two boards runs them twice: a check-phase
+step (carry, say) closes a round. The stage lights the phase in play
+between Back and Forward. phases.py gives every set's steps their phases.
+
+Asking: an ask step (or a ratio step with ask: true) is a question the teacher
+puts to the student. He taps the answer they give; a wrong one says its
+why (a teaching line) and Forward reveals the right one.
+
 The script always ends the question on its board: a step that makes the
 board (drop or board), and chips only after it. A question can have a
 second board after a solve step: that step waits for the first board to be
@@ -48,11 +58,16 @@ brings one board's chips (step 'of': 1, 2).
 # kind: (what it does, fields the step needs, question keys it needs)
 STEPS = {
     'question': ('the question as written; nothing moves', (), ()),
+    'ask': ("a question the teacher puts to the student: options [{id, text, why}]; he taps their answer, "
+            "a wrong one shows its why, the right one the reveal (optional)",
+            ('prompt', 'options', 'answer'), ()),
     'figure': ('draw the shape; show the given side labels', (), ('points', 'sides')),
-    'imply': ('bars slide a side worked out from others onto it', ('side',), ('points', 'sides')),
+    'imply': ('bars slide a side worked out from others onto it (hold: its label waits for a working-out '
+              'board and a carry)', ('side',), ('points', 'sides')),
     'gather': ('labels fly down into item + item + ... = total (items: label ids, default the sides)',
                ('caption',), ('sides', 'total', 'total_family')),
-    'name': ('name sides (a, b, c) in their tones, with a caption', ('names', 'caption'), ('points', 'sides')),
+    'name': ('name sides (a, b, c) in their tones, with a caption; ask: the student taps them first',
+             ('names', 'caption'), ('points', 'sides')),
     'ratio': ('SOH CAH TOA picks the ratio holding the two sides in play; the formula shows',
               ('use', 'sides', 'caption'), ()),
     'drop': ('a tagged part of the statement falls and becomes the board', ('from', 'caption'), ()),
@@ -69,8 +84,10 @@ STEPS = {
             ('caption',), ()),
     'carry': ("the board's answer flies onto a side label, the chip for the next board",
               ('side', 'key', 'tex', 'caption'), ('points', 'sides')),
+    'check': ('the answer put back into the equation, as a caption (checks.py)', ('caption',), ()),
 }
 MAKES_BOARD = ('drop', 'board')
+PHASES = ('setup', 'substitute', 'solve', 'check')
 REQUIRED = ('id', 'topic', 'statement', 'script', 'board', 'answer')
 BOARD_KINDS = ('algebra',)
 
@@ -129,11 +146,32 @@ def check(question):
             strays = [item for item in step['items'] if item not in known]
             if strays:
                 problems.append('step %d gathers %s, which are not sides or angles' % (index, ', '.join(strays)))
+        if kind == 'ask':
+            ids = [option.get('id') for option in step.get('options') or []]
+            if len(ids) < 2:
+                problems.append('step %d asks with fewer than two options' % index)
+            if step.get('answer') not in ids:
+                problems.append('step %d: its answer %r is not one of its options' % (index, step.get('answer')))
+        if kind == 'ratio' and step.get('ask') and not step.get('prompt'):
+            problems.append('step %d asks for the ratio with no prompt' % index)
         if kind == 'drop' and 'data-tm-%s' % step.get('from') not in question['statement']:
             problems.append('step %d drops data-tm-%s, which the statement does not have'
                             % (index, step.get('from')))
     if board_at is None:
         problems.append('no step makes the board')
+    phases = [step.get('phase') for step in script]
+    if any(phases):
+        reached = 0
+        for index, phase in enumerate(phases):
+            if phase not in PHASES:
+                problems.append('step %d has phase %r (every step needs one of %s once any has)'
+                                % (index, phase, ', '.join(PHASES)))
+                continue
+            if PHASES.index(phase) < reached and PHASES[reached] != 'check':
+                problems.append('step %d (%s) goes back to %s after %s'
+                                % (index, script[index].get('kind'), phase, PHASES[reached]))
+            # After a check (a carry or a say) the next board starts a new round.
+            reached = PHASES.index(phase) if PHASES[reached] == 'check' else max(reached, PHASES.index(phase))
     board = question['board']
     if board.get('kind') not in BOARD_KINDS or not board.get('equation'):
         problems.append('the board needs kind %s and an equation' % ' or '.join(BOARD_KINDS))

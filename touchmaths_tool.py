@@ -3,7 +3,10 @@
 Role: run, check · Part of: touchmaths · Entry
 
 Two tabs. Choose: every set (touchmaths/sets.py) with its levels as
-toggles; pick any mix, All or None per set. Toggles flip on the page
+toggles; pick any mix, All or None per set, Clear for a fresh pool. Hold a
+level (2026-12-04) to play one question of it now: the Lesson page
+opens on it, Same again gives another like it, and New goes back to the
+pool. Toggles flip on the page
 (web/choose.js) and report back with a message, so the page never redraws
 or jumps. The choice is kept between runs (.lab_choice.json beside this
 file). Lesson: the question, New
@@ -42,7 +45,7 @@ from touchmaths import page as stage_page, sets, snapshot  # noqa: E402
 TITLE = 'touchmaths'
 EMOJI = '\U0001f4d0'
 WINDOW_KEY = 'touchmaths-lab'
-CHOICE_FILE = os.path.join(HERE, '.lab_choice.json')
+CHOICE_FILE = os.path.join(HERE, '.lab_choice_v2.json')   # v2: levels renumbered (2026-12-04)
 FIRST_CHOICE = [('perimeter', 1)]     # what Lesson draws from before anything is chosen
 
 
@@ -75,6 +78,9 @@ class Lab:
         self.choose = web_tiles.Cards(window, on_pick=lambda item: None, zoom_key=WINDOW_KEY + '-choose',
                                       extra_css=extras)
         self.choose.on_message('tm-picks', self.picks_sent)
+        self.choose.on_message('tm-grab', self.grab_sent)
+        self.window = window
+        self.grabbed = False          # the question on screen was held for, not drawn
         self.lesson.on_message('tm-snapshot', self.snapshot_sent)
         self.rng = random.Random()
         self.chosen = load_choice()
@@ -91,6 +97,7 @@ class Lab:
             return
         if item == 'new':
             self.question = self.draw()
+            self.grabbed = False
         elif item == 'again':
             self.question = sets.make(self.question['set'], self.question['level'], self.rng)
         elif item != 'replay':
@@ -122,9 +129,10 @@ class Lab:
         labels = dict((pair, label) for set_id, _, levels in sets.choices()
                       for pair, label in (((set_id, level), label) for level, label in levels))
         here = (self.question['set'], self.question['level']) 
-        return html.escape('%s · level %d: %s · from %d level%s chosen' % (
-            sets.SETS[here[0]]['title'], here[1], labels.get(here, ''),
-            len(self.chosen), '' if len(self.chosen) == 1 else 's'))
+        pool = '%d level%s chosen' % (len(self.chosen), '' if len(self.chosen) == 1 else 's')
+        where = 'picked: New goes back to your %s' % pool if self.grabbed else 'from %s' % pool
+        return html.escape('%s · level %d: %s · %s' % (
+            sets.SETS[here[0]]['title'], here[1], labels.get(here, ''), where))
 
     # ---- Copy: the question as a picture on the clipboard ------------------------------
     def copy(self):
@@ -165,21 +173,36 @@ class Lab:
             if pair in known and pair not in picked:
                 picked.append(pair)
         if not picked:
-            return
+            return                    # cleared: keep drawing from the last pool until one is on
         self.chosen = picked
         save_choice(self.chosen)
-        # The question in play stays unless its level is no longer chosen.
-        if (self.question['set'], self.question['level']) not in self.chosen:
+        # The question in play stays unless its level is no longer chosen
+        # (a held-for question always stays: New goes to the pool).
+        if not self.grabbed and (self.question['set'], self.question['level']) not in self.chosen:
             self.question = self.draw()
             self.show_lesson()
         else:
             self.lesson.patch('.tm-summary', self.summary())
 
+    def grab_sent(self, data):
+        """A level was held on the Choose page: play one question of it now."""
+        set_id, _, level = str((data or {}).get('key', '')).partition(':')
+        if set_id not in sets.SETS or not level.isdigit():
+            return
+        self.question = sets.make(set_id, int(level), self.rng)
+        self.grabbed = True
+        self.show_lesson()
+        from objc_util import on_main_thread
+        on_main_thread(lambda: self.window.set_page('Lesson'))()
+
     def show_choose(self):
         page = cards.Page()
         blocks = [prose.heading('Choose questions', 1),
-                  '<p class="tm-summary">Lesson draws from the levels picked, at random. '
-                  '<span data-tm-count>%d</span> chosen.</p>' % len(self.chosen)]
+                  '<p class="tm-summary">Tap a level to add it to the pool; Lesson draws from the pool '
+                  'at random. Hold a level to play one of it now.</p>'
+                  '<div class="tm-choose-tools"><span class="tm-summary"><span data-tm-count>%d</span> chosen</span>'
+                  '<span class="ak-tool tm-pick-clear" data-tm-pick-all="*" data-tm-value="off">Clear all</span>'
+                  '</div>' % len(self.chosen)]
         for set_id, title, levels in sets.choices():
             pills = ''.join('<span class="ak-pill tm-pick%s" data-tm-pick="%s:%d" data-tm-group="%s">'
                             '%d \u00b7 %s</span>' % (' tm-on' if (set_id, level) in self.chosen else '',

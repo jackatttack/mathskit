@@ -31,7 +31,7 @@ Beyond contracts.py, a question has:
 """
 import html
 
-from . import pythagoras, sketch
+from . import pythagoras, sketch, teach
 
 # ---- Settings (editable) --------------------------------------------------
 DRAW_BOX = (300, 210)
@@ -108,7 +108,7 @@ def question(rng, find='out'):
         'answer': answer,
         'script': [
             {'kind': 'figure'},
-            {'kind': 'name', 'names': names({'da': 'a', 'bd': 'b', 'ab': 'c'}),
+            {'kind': 'name', 'names': names({'da': 'a', 'bd': 'b', 'ab': 'c'}), 'ask': teach.side_asks({'da': 'a', 'bd': 'b', 'ab': 'c'}, ('c',)),
              'caption': 'The left triangle first: two of its sides are known'},
             {'kind': 'drop', 'from': 'formula', 'board': dict(board),
              'caption': 'Drag %s and %s onto %s and %s' % (ad, ab, tone('a'), tone('c'))},
@@ -116,7 +116,7 @@ def question(rng, find='out'):
             {'kind': 'solve', 'answer': str(bd), 'caption': 'Find %s, the side the triangles share' % tone('b')},
             {'kind': 'carry', 'side': 'bd', 'key': 'b2', 'tex': str(bd),
              'caption': '%s = %s is a side of the right triangle too' % (tone('b'), bd)},
-            {'kind': 'name', 'names': names({'cd': 'a', 'bd': 'b', 'bc': 'c'}),
+            {'kind': 'name', 'names': names({'cd': 'a', 'bd': 'b', 'bc': 'c'}), 'ask': teach.side_asks({'cd': 'a', 'bd': 'b', 'bc': 'c'}, ('c',)),
              'caption': 'Now the right triangle'},
             {'kind': 'drop', 'from': 'formula', 'board': dict(board),
              'caption': 'Drag the lengths onto their letters'},
