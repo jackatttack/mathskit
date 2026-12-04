@@ -391,6 +391,23 @@
     focusSide(parts, parts.focusQuestion, parts.left, FOCUS_QUESTION);
   }
 
+  // Focus question: the figure as big as the screen allows by width and by
+  // height, keeping its shape, never wider than FOCUS_FIGURE_MAX (2026-12-04,
+  // iPad: filling the width made a tall figure huge and its labels tiny).
+  // The figure's own box is sized (its labels sit on a layer over it).
+  var FOCUS_FIGURE_MAX = 1000;   // px, the widest a focused figure gets (editable)
+  var FOCUS_ROOM_BELOW = 40;     // px left under it
+  function fitFocusFigure(parts, on) {
+    var figure = parts.left.querySelector('.tm-figure');
+    if (!figure) { return; }
+    if (!on) { figure.style.maxWidth = ''; return; }
+    var drawing = figure.querySelector('svg');
+    var box = drawing && drawing.viewBox && drawing.viewBox.baseVal;
+    var aspect = box && box.width && box.height ? box.width / box.height : 1;
+    var room = window.innerHeight - figure.getBoundingClientRect().top - FOCUS_ROOM_BELOW;
+    var widest = Math.min(parts.left.clientWidth - 44, FOCUS_FIGURE_MAX);
+    figure.style.maxWidth = Math.max(240, Math.min(widest, room * aspect)) + 'px';
+  }
   function focusSide(parts, toggle, side, label) {
     toggle.textContent = label;
     function flip(event) {
@@ -399,6 +416,7 @@
       var on = side.classList.toggle('tm-focus');
       toggle.textContent = on ? FOCUS_DONE : label;
       side.scrollTop = 0;
+      if (side === parts.left) { fitFocusFigure(parts, on); }
       // The side has a new width and size: the board's line, shrunk to fit
       // the column, fits again to the room it has now, and the figure's
       // labels are checked again (figure.js listens for resize).

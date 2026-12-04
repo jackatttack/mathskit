@@ -38,6 +38,13 @@ Touch grammar (waves 1 and 2):
     drag (or tap) a minus   take it out as a -1 piece: -2x -> (-1) \u00d7 2x
     tap a square root       square both sides, once the root is alone
       (nothing in front)    (subject inside a root)
+    Factorise (a pill on    quadratic = 0: the factor pairs of the end
+      x\u00b2 + 5x + 6 = 0)       number as chips; drag (or tap) one into the
+                            brackets to try it: a miss shows what it expands
+                            to; a match is the line. Then Each bracket = 0
+                            splits into two small boards, solved apart.
+    drag the 5 of           into the bracket: (5 x x + 5 x 6)/7; across =:
+      5(x + 6)/7            divide both sides by 5 (the 7 is its own piece too)
     drag a square root      the \u221a comes off: let go away from it (or
       alone on its side     across =) and both sides square, as pulling the
                             2 off c\u00b2 roots them
@@ -189,7 +196,10 @@ never a Python frame loop.
     // x's colours, so it matches the figure.
     this.lead = shape.lead || 'x';
     if (this.letterColours) { el.classList.add('ak-lettered'); }
-    this.start = E.make(shape);
+    // A small board of a split (x + 2 = 0) starts from a made equation and
+    // tells only its parent when it is solved.
+    this.child = !!shape.child;
+    this.start = shape.eq ? E.copy(shape.eq) : E.make(shape);
     this.restart();
     this.build();
     this.draw(null);
@@ -251,7 +261,8 @@ never a Python frame loop.
   Board.prototype.keep = function () {
     if (!document.body.contains(this.el)) { return null; }   // replaced: nothing to keep
     return {eq: this.eq, history: this.history, ahead: this.ahead, colours: this.colours || {},
-            tapeHidden: !!this.tapeHidden};
+            tapeHidden: !!this.tapeHidden,
+            children: this.children ? this.children.map(function (child) { return child.keep(); }) : null};
   };
 
   Board.prototype.restore = function (kept) {
@@ -263,6 +274,11 @@ never a Python frame loop.
     this.selected = null;
     this.showTape(!kept.tapeHidden);
     this.draw(null);
+    if (kept.children && this.children) {
+      var children = this.children;
+      kept.children.forEach(function (one, i) { if (one && children[i]) { children[i].restore(one); } });
+      this.checkOr();
+    }
   };
 
   Board.prototype.restart = function () {
@@ -278,6 +294,7 @@ never a Python frame loop.
     this.el.innerHTML =
       '<div class="ak-trail"></div>' +
       '<div class="ak-stage"><div class="ak-live"></div><div class="ak-ghosts"></div></div>' +
+      '<div class="ak-quad"></div><div class="ak-or"></div>' +
       '<div class="ak-ahead"></div>' +
       '<div class="ak-note"></div>' +
       '<div class="ak-pills"></div>' +
@@ -293,13 +310,18 @@ never a Python frame loop.
     this.ghosts = this.el.querySelector('.ak-ghosts');
     this.note = this.el.querySelector('.ak-note');
     this.pills = this.el.querySelector('.ak-pills');
+    this.quadBox = this.el.querySelector('.ak-quad');
+    this.orBox = this.el.querySelector('.ak-or');
     this.listen();
   };
 
   Board.prototype.draw = function (result, overrides) {
     var before = result ? rectsOf(this.stage, 't') : null;
     var factorsBefore = result ? rectsOf(this.stage, 'k') : null;
+    var frontsBefore = result ? rectsOf(this.stage, 'kf') : null;
     this.show(E.tex(this.eq, overrides));
+    this.drawQuad();
+    this.drawOr();
     this.drawTrail();
     this.drawPills();
     this.markSelected();
@@ -312,13 +334,13 @@ never a Python frame loop.
       this.sayAnswer(answer);
       // Tell the page (a touchmaths stage waits on this to go on).
       if (window.CustomEvent) {
-        this.el.dispatchEvent(new CustomEvent('ak-solved', {bubbles: true,
+        this.el.dispatchEvent(new CustomEvent('ak-solved', {bubbles: !this.child,
           detail: {letter: answer.letter, value: answer.value}}));
       }
     } else if (answer) {
       this.say('Tap = to swap the sides and finish.', true);
     }
-    if (result) { this.animate(before, result.effects || {}, factorsBefore); }
+    if (result) { this.animate(before, result.effects || {}, factorsBefore, frontsBefore); }
   };
 
   // The solved message drawn as maths (KaTeX), coloured like the board:
@@ -453,15 +475,20 @@ never a Python frame loop.
     var result = E.play(this.eq, move);
     if (!result.ok) {
       this.say(result.reason);
+      if (move.kind === 'pair' && result.tried) { this.showTry(move, result.tried, false); }
       return false;
     }
     if (result.effects && result.effects.through) { return this.throughSlowly(result); }
+    if (move.kind === 'pair') { this.quadOpen = false; this.tried = {}; }
     this.history.push({eq: this.eq, label: result.label});
     this.eq = result.eq;
     this.ahead = [];            // a new move from an earlier step: the old steps after it go
     this.selected = null;
     this.hush();
     this.draw(result);
+    if (move.kind === 'pair' && result.effects.tried) {
+      this.sayTex(result.label.replace(/\u2212/g, '-') + ' = ' + result.effects.tried.tex + '\\;\\checkmark');
+    }
     return true;
   };
 
@@ -534,6 +561,15 @@ never a Python frame loop.
     if (!result.ok) { this.say(result.reason); return false; }
     var working = result.working;
     var self = this;
+    if (!working) {                 // held results (5 x x): the board itself is the working
+      this.history.push({eq: this.eq, label: result.label});
+      this.eq = result.eq;
+      this.ahead = [];
+      this.selected = null;
+      this.hush();
+      this.draw(result);
+      return true;
+    }
     this.history.push({eq: this.eq, label: result.label});
     this.eq = result.eq;
     this.ahead = [];
@@ -593,7 +629,7 @@ never a Python frame loop.
 
   // --- Animation: pieces fly from where they were (FLIP) ----------------------
 
-  Board.prototype.animate = function (before, effects, factorsBefore) {
+  Board.prototype.animate = function (before, effects, factorsBefore, frontsBefore) {
     var after = rectsOf(this.stage, 't');
     var self = this;
     var flipped = effects.flipped || [];
@@ -627,7 +663,8 @@ never a Python frame loop.
     for (var p = 0; p < spread.length; p++) {
       // From a bracket's factor (3 in 3(x + 4)) or from a term (the 3 of
       // (x + 3), flying into x times 3 and 2 times 3).
-      var factor = (factorsBefore || {})[spread[p][0]] || before[spread[p][0]];
+      var factor = (effects.front && (frontsBefore || {})[spread[p][0]]) ||
+                   (factorsBefore || {})[spread[p][0]] || before[spread[p][0]];
       if (!factor || !factor.width) { continue; }
       for (var q = 0; q < spread[p][1].length; q++) {
         if (after[spread[p][1][q]]) { this.ghost(factor, after[spread[p][1][q]]); }
@@ -680,12 +717,15 @@ never a Python frame loop.
 
   Board.prototype.listen = function () {
     var self = this;
-    this.el.addEventListener('touchstart', function (e) { self.down(e); }, {passive: false});
-    this.el.addEventListener('touchmove', function (e) { self.moveTo(e); }, {passive: false});
-    this.el.addEventListener('touchend', function (e) { self.up(e); }, {passive: false});
+    // A touch in the small boards of a split is theirs.
+    function mine(e) { return !(self.orBox && self.orBox.contains(e.target)); }
+    this.el.addEventListener('touchstart', function (e) { if (mine(e)) { self.down(e); } }, {passive: false});
+    this.el.addEventListener('touchmove', function (e) { if (mine(e)) { self.moveTo(e); } }, {passive: false});
+    this.el.addEventListener('touchend', function (e) { if (mine(e)) { self.up(e); } }, {passive: false});
     this.el.addEventListener('touchcancel', function () { self.cancel(); });
     // Fallback for a click the browser sends (a touch the page did not see).
     this.el.addEventListener('click', function (e) {
+      if (!mine(e)) { return; }
       if (Date.now() - (self.lastTouch || 0) < 700) { return; }
       if (self.busy) { self.skip(); return; }
       self.tapAt(e.target);
@@ -733,6 +773,17 @@ never a Python frame loop.
     // A held number (the 3 of 2 \u00d7 3w, touchmaths substituting) is a
     // piece of its own: onto another number of its term multiplies them,
     // across = divides both sides by it (E.multiply, divide 'held:i').
+    // A factor pair chip (quadratics) drags onto the empty brackets.
+    var pairChip = closest(e.target, 'data-ak-pair');
+    if (pairChip) {
+      this.touch = {
+        x: touch.clientX, y: touch.clientY, target: e.target, piece: pairChip, kind: 'pair',
+        index: +pairChip.getAttribute('data-ak-pair'),
+        dragging: false, measure: measure(this.stage), offset: anchor(touch, e.target)
+      };
+      e.preventDefault();
+      return;
+    }
     // A minus (data-s, a term outside brackets) is a piece of its own:
     // pulled off its term it comes out as -1 (E.minus).
     var minusSign = closest(e.target, 'data-s');
@@ -753,6 +804,18 @@ never a Python frame loop.
     if (rootEl && E.play(this.eq, {kind: 'square', args: [rootId]}).ok) {
       this.touch = {
         x: touch.clientX, y: touch.clientY, target: e.target, piece: rootEl, kind: 'rootsign', id: rootId,
+        dragging: false, measure: measure(this.stage), offset: anchor(touch, e.target)
+      };
+      e.preventDefault();
+      return;
+    }
+    // The number in front of a fraction bracket (data-kf, the 5 of
+    // 5(x + 6)/7) is a piece of its own: into the bracket, or across =.
+    var frontEl = closest(e.target, 'data-kf');
+    if (frontEl) {
+      this.touch = {
+        x: touch.clientX, y: touch.clientY, target: e.target, piece: frontEl, kind: 'front',
+        id: +frontEl.getAttribute('data-kf'),
         dragging: false, measure: measure(this.stage), offset: anchor(touch, e.target)
       };
       e.preventDefault();
@@ -1089,6 +1152,7 @@ never a Python frame loop.
   // Which move a drop at (x, y) would make, or null for no move.
   Board.prototype.dropAt = function (t, x, y) {
     if (t.kind === 'power') { return this.powerDrop(t, x, y); }
+    if (t.kind === 'pair') { return this.overSlots(x, y) ? this.pairMove(t.index) : null; }
     if (t.kind === 'rootsign') {           // the \u221a pulled far enough off: square both sides
       var rx = x - (t.x + t.offset[0]), ry = y - (t.y + t.offset[1]);
       return Math.sqrt(rx * rx + ry * ry) >= POWER_PULL ? {kind: 'square', args: [t.id]} : null;
@@ -1115,6 +1179,15 @@ never a Python frame loop.
       var other = found.product.factors[1 - found.index];
       return this.overBracket(other.id, x, y, true)
           ? {kind: 'split', args: [found.product.id, t.id]} : null;
+    }
+    if (t.kind === 'front') {
+      if (landing !== found.side) { return {kind: 'divide', args: [t.id, 'front']}; }
+      // Into the bracket: anywhere past the 5, over the fraction.
+      var whole = this.live.querySelector('[data-t="' + t.id + '"]');
+      var w = whole ? whole.getBoundingClientRect() : null;
+      var past = t.home ? t.home.right + 4 : 0;
+      return w && x >= past && x <= w.right + NEAR_TERM / 2 && y >= w.top - NEAR_TERM / 2 &&
+             y <= w.bottom + NEAR_TERM / 2 ? {kind: 'expand', args: [t.id, 'front']} : null;
     }
     if (t.kind === 'held') {
       if (landing !== found.side) { return {kind: 'divide', args: [t.id, 'held:' + t.index]}; }
@@ -1283,6 +1356,12 @@ never a Python frame loop.
   };
 
   Board.prototype.hover = function (x, y) {
+    if (this.touch.kind === 'pair') {       // no verdict before it is tried
+      var on = !!this.dropAt(this.touch, x, y);
+      if (this.slots) { this.slots.classList.toggle('ak-slots-on', on); }
+      this.say(on ? 'Let go to try it' : 'Drop it on the brackets', true);
+      return;
+    }
     var move = this.dropAt(this.touch, x, y);
     this.debugTouch(x, y, move);
     var verdict = move ? E.play(this.eq, move) : null;
@@ -1416,6 +1495,23 @@ never a Python frame loop.
       this.play(this.moves[+pill.getAttribute('data-ak-move')]);
       return true;
     }
+    var quadTool = closest(target, 'data-ak-quad');
+    if (quadTool) {
+      var what = quadTool.getAttribute('data-ak-quad');
+      if (what === 'open') { this.quadOpen = true; this.drawQuad(); }
+      if (what === 'close') { this.quadOpen = false; this.drawQuad(); }
+      if (what === 'zero') { this.play({kind: 'zero'}); }
+      if (what === 'takeout') {
+        var q = E.quadraticZero(this.eq);
+        if (q) { this.play({kind: 'factorise', args: [q.side]}); }
+      }
+      return true;
+    }
+    var chip = closest(target, 'data-ak-pair');
+    if (chip) {
+      this.play(this.pairMove(+chip.getAttribute('data-ak-pair')));
+      return true;
+    }
     if (closest(target, 'data-eq')) {
       this.play({kind: 'swap'});
       return true;
@@ -1505,6 +1601,146 @@ never a Python frame loop.
     if (!E.play(this.eq, move).ok) { return false; }
     this.play(move);
     return true;
+  };
+
+  // --- Quadratics (2026-12-04, phase 1) ----------------------------------------
+  //
+  // Under a quadratic = 0 the board offers Factorise: empty brackets and a
+  // chip for every factor pair of the end number (E.factorPairs). A chip
+  // dragged (or tapped) onto the brackets is tried (E.pair): a miss shows
+  // what that pair expands to beside the target, its wrong parts red, and
+  // the chip greys; a match becomes the line. x\u00b2 + 5x = 0 offers Take x
+  // out. Brackets = 0 offer Each bracket = 0 (E.zero): the board splits
+  // into small boards (Board with child), one per bracket, solved apart;
+  // once all are, the board is solved: x = -2 or x = -3.
+
+  var MISS_COLOUR = '#ff7b72';
+
+  Board.prototype.drawQuad = function () {
+    if (!this.quadBox) { return; }
+    var quad = E.quadraticZero(this.eq);
+    var key = quad ? [quad.a, quad.b, quad.c].join(',') : '';
+    if (key !== this.quadKey) { this.quadKey = key; this.tried = {}; this.quadOpen = false; }
+    var html = '';
+    if (this.eq.or) {
+      html = '';
+    } else if (quad && quad.a === 1 && quad.c !== 0) {
+      if (!this.quadOpen) {
+        html = '<span class="ak-pill" data-ak-quad="open">Factorise</span>';
+      } else {
+        var pairs = E.factorPairs(quad.c), tried = this.tried || {};
+        html = '<div class="ak-slots" data-ak-slots></div>' +
+               '<div class="ak-pairs">' + pairs.map(function (pq, i) {
+                 return '<span class="ak-pair' + (tried[pq.join(',')] ? ' ak-tried' : '') + '" data-ak-pair="' + i + '">' +
+                        pq.map(function (n) { return String(n).replace('-', '\u2212'); }).join(' \u00d7 ') + '</span>';
+               }).join('') + '</div>' +
+               '<div class="ak-check"></div>' +
+               '<span class="ak-tool" data-ak-quad="close">Close</span>';
+      }
+    } else if (quad && quad.c === 0) {
+      html = '<span class="ak-pill" data-ak-quad="takeout">Take ' + quad.v + ' out</span>';
+    } else if (E.zero(this.eq).ok) {
+      html = '<span class="ak-pill" data-ak-quad="zero">Each bracket = 0</span>';
+    }
+    this.quadBox.innerHTML = html;
+    this.slots = this.quadBox.querySelector('[data-ak-slots]');
+    if (this.slots && quad) {
+      var box = '\\boxed{\\phantom{0}}';
+      render(this.slots, '(' + quad.v + '\\;' + box + ')(' + quad.v + '\\;' + box + ')');
+    }
+    this.pairs = quad && quad.c ? E.factorPairs(quad.c) : [];
+  };
+
+  Board.prototype.pairMove = function (index) {
+    var pq = (this.pairs || [])[index];
+    return pq ? {kind: 'pair', args: [pq[0], pq[1]]} : null;
+  };
+
+  Board.prototype.overSlots = function (x, y) {
+    if (!this.slots) { return false; }
+    var r = this.slots.getBoundingClientRect(), m = NEAR_TERM;
+    return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
+  };
+
+  // A tried pair beside the target: x\u00b2 + 5x + 6 against x\u00b2 + 6x + 8,
+  // the parts that do not match in red. The chip greys out.
+  Board.prototype.showTry = function (move, tried) {
+    var quad = E.quadraticZero(this.eq);
+    if (!quad) { return; }
+    this.tried = this.tried || {};
+    this.tried[move.args.join(',')] = true;
+    this.quadOpen = true;
+    this.drawQuad();
+    var check = this.quadBox.querySelector('.ak-check');
+    if (!check) { return; }
+    function part(n, word, wrong) {
+      if (!n) { return ''; }
+      var shown = (n < 0 ? '-' : '+') + '\\,' + (Math.abs(n) === 1 && word ? '' : String(Math.abs(n))) + word;
+      return wrong ? '\\textcolor{' + MISS_COLOUR + '}{' + shown + '}' : shown;
+    }
+    var v = quad.v;
+    var p = move.args[0], q = move.args[1];
+    function bracket(n) { return '(' + v + (n < 0 ? ' - ' + (-n) : ' + ' + n) + ')'; }
+    var made = v + '^{2}' + part(tried.b, v, tried.middle) + part(tried.c, '', tried.end);
+    var want = v + '^{2}' + part(quad.b, v, false) + part(quad.c, '', false);
+    check.innerHTML = '<div></div><div class="ak-want"></div>';
+    var options = {displayMode: false, trust: true, strict: false, throwOnError: false};
+    window.katex.render(bracket(p) + bracket(q) + ' = ' + made, check.firstChild, options);
+    window.katex.render('\\text{need }' + want, check.lastChild, options);
+  };
+
+  // The note as maths (a pair that works: (x + 2)(x + 3) = x\u00b2 + 5x + 6 \u2713).
+  Board.prototype.sayTex = function (tex) {
+    var holder = document.createElement('span');
+    window.katex.render(tex, holder, {throwOnError: false, trust: true, strict: false});
+    this.note.innerHTML = '';
+    this.note.appendChild(holder);
+    this.note.classList.add('ak-note-on');
+  };
+
+  // The small boards of a split: made when the board's equation has eq.or,
+  // gone again on Undo.
+  Board.prototype.drawOr = function () {
+    if (!this.orBox) { return; }
+    var parts = this.eq.or;
+    if (!parts) {
+      if (this.children) { this.orBox.innerHTML = ''; this.children = null; }
+      return;
+    }
+    if (this.children) { return; }
+    var self = this;
+    this.orBox.innerHTML = '';
+    this.children = parts.map(function (part, i) {
+      if (i) {
+        var word = document.createElement('div');
+        word.className = 'ak-or-word';
+        word.textContent = 'or';
+        self.orBox.appendChild(word);
+      }
+      var el = document.createElement('div');
+      el.className = 'ak-board ak-child';
+      self.orBox.appendChild(el);
+      var child = new Board(el, {eq: part, child: true, colours: self.letterColours, lead: self.lead});
+      el.addEventListener('ak-solved', function () { self.checkOr(); });
+      return child;
+    });
+    this.checkOr();             // x(x + 5) = 0 splits into x = 0, already solved
+  };
+
+  // Every small board solved: the whole board is, x = -2 or x = -3.
+  Board.prototype.checkOr = function () {
+    if (!this.children) { return; }
+    var answer = E.solvedOr(this.children.map(function (child) { return child.eq; }));
+    if (!answer) { return; }
+    this.el.classList.add('ak-solved');
+    this.say('Solved: ' + answer.letter + ' = ' + answer.value.replace(/-/g, '\u2212'), true);
+    this.sayTex('\\text{Solved: }' + answer.letter + ' = ' + answer.answers.map(function (a) {
+      return a.value.replace('-', '\u2212');
+    }).join('\\text{ or }'));
+    if (window.CustomEvent) {
+      this.el.dispatchEvent(new CustomEvent('ak-solved', {bubbles: !this.child,
+        detail: {letter: answer.letter, value: answer.value}}));
+    }
   };
 
   // --- Finding boards ---------------------------------------------------------

@@ -154,7 +154,7 @@
                     overflow: auto; -webkit-overflow-scrolling: touch;
                     background: var(--card); padding: 18px 22px 40px; }
 .tm-left.tm-focus .tm-statement { font-size: 28px; }
-.tm-left.tm-focus .tm-figure { max-width: none; }
+.tm-left.tm-focus .tm-figure { max-width: 1000px; margin: 4px auto 6px; }   /* stage.js fitFocusFigure narrows it */
 .tm-left.tm-focus .tm-piece { font-size: 26px; }
 /* The board's size: --tm-board scales algebrakit's sizes (board.css) by
    font size, never by CSS zoom. This WebKit measures anything inside a

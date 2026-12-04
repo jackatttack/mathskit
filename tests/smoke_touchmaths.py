@@ -19,6 +19,7 @@ import sys
 from touchmaths import page, sets
 
 ROUNDS = 50
+NO_ASKS = ('equations', 'subject', 'quadratics')   # sets with no teaching question (2026-12-04: tapping the next move annoyed)
 
 
 def main():
@@ -33,7 +34,7 @@ def main():
                     assert page.board_shape(question), 'algebrakit cannot read %s' % question['board']['equation']
                     script = question['script']
                     assert all(step.get('phase') for step in script), 'a step has no phase'
-                    assert any(step['kind'] == 'ask' for step in script), 'no teaching question'
+                    assert set_id in NO_ASKS or any(step['kind'] == 'ask' for step in script), 'no teaching question'
                     kinds = [step['kind'] for step in script]
                     has_number = question['answer'] is not None and not question['board'].get('subject')
                     assert kinds[-1] == ('check' if has_number else 'solve'), 'must end on %s' % (

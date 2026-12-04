@@ -58,6 +58,9 @@ show for a moment before the result settles (3 x x + 3 x 4).
     name(eq, letter, input)  a named letter takes its input: S drawn as
                              sin \u03b8 becomes sin 30\u00b0, worth 1/2 on a tap
     power(eq, id, index)     work out one held number's power: 3\u00b2 \u00d7 5 -> 9 \u00d7 5
+    pair(eq, p, q)           quadratic = 0 (x\u00b2 coefficient 1): try (x + p)(x + q);
+                             refused with the expansion when it does not match
+    zero(eq)                 (x + 2)(x + 3) = 0 -> x + 2 = 0 or x + 3 = 0 (eq.or)
     square(eq, id)           square both sides to free a root: \u221a(l/g) = T/2\u03c0 ->
                              l/g = T\u00b2/4\u03c0\u00b2 (a subject board)
     minus(eq, id)            take a term's minus out as a -1 piece: -2x ->
@@ -431,7 +434,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return {left: eq.left.map(copyItem), right: eq.right.map(copyItem), next: eq.next,
             expression: eq.expression, goal: eq.goal, subject: eq.subject,
             tagLetters: eq.tagLetters, positive: eq.positive, names: eq.names, values: eq.values,
-            simplest: eq.simplest};
+            simplest: eq.simplest, or: eq.or ? eq.or.map(copy) : undefined};
   }
 
   // Where an item is: its side, the list it sits in (a side, a bracket's
@@ -680,6 +683,15 @@ show for a moment before the result settles (3 x x + 3 x 4).
     }
     if (isGroup(item)) {
       var k = monomial(item.k);
+      // The number in front of a fraction bracket by itself: the 5 of
+      // 5(x + 6)/7 across = divides both sides by 5 (2026-12-04).
+      if (part === 'front' && hasBottom(k)) {
+        var ahead = {n: k.n, d: 1, l: topLetters(k)};
+        if (topLettersHeld(ahead, subject) && !isEmpty(ahead.l)) {
+          return {reason: 'Dividing by ' + lettersText(ahead) + ' can lose an answer. Expand instead.'};
+        }
+        return {by: ahead, front: true};
+      }
       // Its bottom dragged by itself: (x - 3)/2 and 3(x - 3)/2 give their 2
       // (2026-12-04: the bottom is the piece the student moves).
       if (part === 'factor' && hasBottom(k)) {
@@ -768,6 +780,10 @@ show for a moment before the result settles (3 x x + 3 x 4).
       // stay), or the top when only the bottom went: 3(x - 3)/2 times 2 is
       // 6(x - 3)/2, for the student to cancel.
       var keptK = times(mine.k, inverse(c));
+      if (d.front) {                          // 5(x + 6)/7 over 5: (x + 6)/7, the 7 kept
+        keptK = {n: 1, d: mine.k.d, l: {}};
+        letterNames(mine.k.l).forEach(function (v) { if (mine.k.l[v] < 0) { keptK.l[v] = mine.k.l[v]; } });
+      }
       if (isUnit(keptK) && mine.root) {       // 2\u03c0\u221a(l/g) over 2\u03c0: the root stays, alone
         mine.k = number(1, 1);
         effects.scaled = [id];
@@ -973,10 +989,31 @@ show for a moment before the result settles (3 x x + 3 x 4).
 
   function absolute(m) { return {n: Math.abs(m.n), d: m.d, l: m.l}; }
 
+  // A whole number k times a term, held for the student to multiply
+  // (2026-12-04: expanding leaves its working, 5 x x and 5 x 6, a tap each,
+  // as substituting does). The term keeps its id. x -> 5 x x, -x -> 5 x
+  // (-1) x x, 3x -> 5 x 3x, 6 -> 5 x 6, x/3 -> (5 x x)/3.
+  function heldTimes(k, t) {
+    var made;
+    if (hasLetters(t) && Math.abs(t.n) === 1) {
+      made = {n: 1, d: t.d, l: copyLetters(t.l), h: [{n: k, d: 1, p: 1, lead: true}]};
+      if (t.n < 0) { made.h.push({n: -1, d: 1, p: 1}); }
+    } else {
+      made = {n: k, d: t.d, l: copyLetters(t.l), h: [{n: t.n, d: 1, p: 1}]};
+    }
+    return termOf(t.id, made);
+  }
+
+  // Can a factor be held as it multiplies in: a whole number, no letters.
+  function holdable(k) { return k.d === 1 && isEmpty(k.l) && Math.abs(k.n) !== 1; }
+
   // Multiply out a bracket (its factor into every term) or a product (every
-  // term of one bracket by every term of the other).
-  function expand(eq, id) {
+  // term of one bracket by every term of the other). part 'front' takes only
+  // the number in front of a fraction bracket in: 5(x + 6)/7 -> (5 x x +
+  // 5 x 6)/7, the 7 staying underneath (2026-12-04).
+  function expand(eq, id, part) {
     var found = find(eq, id);
+    if (part === 'front') { return expandFront(eq, found); }
     if (found && found.product) { return expand(eq, found.product.id); }   // a bracket of a pair
     if (!found || isTerm(found.term)) { return fail('Only a bracket can be expanded.'); }
     if (found.term.under) { return fail('That fraction has a bracket underneath: multiply it across first.'); }
@@ -988,7 +1025,11 @@ show for a moment before the result settles (3 x x + 3 x 4).
     var working = {};
     var made = [];
     var effects = {};
-    if (isGroup(item)) {
+    if (isGroup(item) && holdable(item.k)) {
+      made = item.terms.map(function (t) { return heldTimes(item.k.n, t); });
+      effects.spread = [[id, made.map(function (t) { return t.id; })]];
+      working = null;
+    } else if (isGroup(item)) {
       made = item.terms.map(function (t) {
         var m = times(item.k, t);
         working[t.id] = workingTex(item.k, t);
@@ -1015,6 +1056,27 @@ show for a moment before the result settles (3 x x + 3 x 4).
     }
     Array.prototype.splice.apply(list, [found.index, 1].concat(made));
     return done(out, 'expand', 'expand the brackets', effects, working);
+  }
+
+  function expandFront(eq, found) {
+    if (!found || !isGroup(found.term) || found.term.under || found.term.root) {
+      return fail('Only the number in front of a fraction bracket goes in this way.');
+    }
+    var k = found.term.k;
+    if (!hasBottom(k)) { return fail('Drag the number into the bracket to expand it.'); }
+    if (firstHeld([found.term])) { return multiplyFirst(firstHeld([found.term])); }
+    var front = {n: k.n, d: 1, l: topLetters(k)};
+    if (Math.abs(front.n) === 1 && isEmpty(front.l)) { return fail('Nothing in front of the bracket to take in.'); }
+    var out = copy(eq);
+    var group = find(out, found.term.id).term;
+    var bottom = {n: 1, d: k.d, l: {}};
+    letterNames(k.l).forEach(function (v) { if (k.l[v] < 0) { bottom.l[v] = k.l[v]; } });
+    group.terms = group.terms.map(function (t) {
+      return holdable(front) ? heldTimes(front.n, t) : termOf(t.id, times(front, t));
+    });
+    group.k = bottom;
+    return done(out, 'expand', 'multiply the bracket by ' + monoText(absolute(front)),
+                {spread: [[group.id, group.terms.map(function (t) { return t.id; })]], front: true});
   }
 
   // (x + 2)(x + 3) -> x(x + 3) + 2(x + 3): each term of one bracket
@@ -1279,11 +1341,15 @@ show for a moment before the result settles (3 x x + 3 x 4).
     var rest = copyLetters(t.l);
     var p = rest[letter];
     delete rest[letter];
-    if (Math.abs(t.n) !== 1 || t.d !== 1) { parts.push(numberTex(Math.abs(t.n), t.d)); }
+    if (Math.abs(t.n) !== 1) { parts.push(String(Math.abs(t.n))); }
     parts.push(valueTex(value, p, letter));
     var letters = powersTex(topLetters({l: rest}));
     if (letters) { parts.push(letters); }
-    return {negative: t.n < 0, tex: parts.join('\\times ')};
+    // Over its bottom as written (2026-12-04): bh/2 with b = 2 shows (2 x h)/2,
+    // not 1/2 x 2 x h in one line.
+    var top = parts.join('\\times ');
+    var under = (t.d !== 1 ? String(t.d) : '') + powersTex(bottomLetters({l: rest}));
+    return {negative: t.n < 0, tex: under ? '\\frac{' + top + '}{' + under + '}' : top};
   }
 
   // Put a number in place of a letter everywhere it appears: in terms, in a
@@ -1553,6 +1619,123 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return done(out, '( )\u00b2 both sides', 'square both sides', {unwrapped: [id]});
   }
 
+  // --- Quadratics (2026-12-04, phase 1: factorising by trying pairs) --------
+  //
+  // A board is a quadratic = 0 when one side is nothing but 0 and the other
+  // is ax\u00b2 + bx + c in one letter, collected, no brackets or fractions.
+  // The board then offers Factorise: the factor pairs of c as chips, each
+  // tried into (x + p)(x + q) and expanded to check. Once factorised, split
+  // (zero) gives each bracket = 0 as its own equation (eq.or), solved apart.
+
+  function zeroSide(items) {
+    return !items.length || (items.length === 1 && isTerm(items[0]) && items[0].n === 0);
+  }
+
+  // {a, b, c, v, side} when the board is a quadratic = 0, else null.
+  function quadraticZero(eq) {
+    if (eq.expression || eq.or) { return null; }
+    var sides = [['left', 'right'], ['right', 'left']];
+    for (var i = 0; i < 2; i++) {
+      var mine = eq[sides[i][0]], theirs = eq[sides[i][1]];
+      if (!zeroSide(theirs) || !mine.length || !mine.every(isTerm) || firstHeld(mine)) { continue; }
+      var q = quadratic(mine);
+      if (q && q[2]) { return {a: q[2], b: q[1], c: q[0], v: q.v, side: sides[i][0]}; }
+    }
+    return null;
+  }
+
+  // Every factor pair of c, each once, smaller first: 6 -> [1, 6], [2, 3],
+  // [-6, -1], [-3, -2]; -6 -> [-6, 1], [-3, 2], [-2, 3], [-1, 6]. None for 0.
+  function factorPairs(c) {
+    var out = [], seen = {};
+    for (var d = 1; d <= Math.abs(c); d++) {
+      if (c % d) { continue; }
+      [[d, c / d], [-d, -c / d]].forEach(function (pq) {
+        var pair = pq[0] <= pq[1] ? pq : [pq[1], pq[0]];
+        var key = pair.join(',');
+        if (!seen[key]) { seen[key] = true; out.push(pair); }
+      });
+    }
+    return out.sort(function (x, y) { return x[0] - y[0]; });
+  }
+
+  // x^2 + bx + c as text for the check: x\u00b2 + 6x + 8.
+  function quadraticTex(v, b, c) {
+    var bits = [v + '^{2}'];
+    if (b) { bits.push((b < 0 ? '- ' : '+ ') + (Math.abs(b) === 1 ? '' : String(Math.abs(b))) + v); }
+    if (c) { bits.push((c < 0 ? '- ' : '+ ') + String(Math.abs(c))); }
+    return bits.join(' ');
+  }
+
+  function bracketOf(v, p) {
+    return '(' + v + ' ' + (p < 0 ? MINUS + ' ' + (-p) : '+ ' + p) + ')';
+  }
+
+  // Try (x + p)(x + q) against x\u00b2 + bx + c = 0. A match becomes the
+  // board's line; a miss is refused with what the pair expands to
+  // (tried: {tex, b, c}) so the board can show it beside the target.
+  function tryPair(eq, p, q) {
+    var quad = quadraticZero(eq);
+    if (!quad) { return fail('Get a quadratic = 0 first: everything on one side.'); }
+    if (quad.a !== 1) { return fail('With a number in front of ' + quad.v + '\u00b2, split the middle term instead.'); }
+    var b = p + q, c = p * q;
+    var made = quadraticTex(quad.v, b, c);
+    var words = bracketOf(quad.v, p) + bracketOf(quad.v, q);
+    if (b !== quad.b || c !== quad.c) {
+      var why = c !== quad.c ? byText(p, 1) + ' \u00d7 ' + byText(q, 1) + ' = ' + byText(c, 1) + ', not ' + byText(quad.c, 1)
+                             : 'the middle is ' + byText(b, 1) + quad.v + ', not ' + byText(quad.b, 1) + quad.v;
+      var refused = fail(words + ' makes ' + made.replace(/\^\{2\}/g, '\u00b2').replace(/-/g, MINUS) + ': ' + why + '.');
+      refused.tried = {tex: made, b: b, c: c, middle: b !== quad.b, end: c !== quad.c};
+      return refused;
+    }
+    var out = copy(eq);
+    var olds = out[quad.side].map(function (t) { return t.id; });
+    function factor(n) {
+      var terms = [termOf(out.next++, {n: 1, d: 1, l: single(quad.v)})];
+      if (n) { terms.push(termOf(out.next++, number(n, 1))); }
+      return {id: out.next++, kind: 'group', k: number(1, 1), terms: terms};
+    }
+    var product = {id: out.next++, kind: 'product', kn: 1, kd: 1, factors: [factor(p), factor(q)]};
+    out[quad.side] = [product];
+    return done(out, words, 'factorise: ' + words, {gathered: [product.id],
+                spread: olds.map(function (id) { return [id, [product.id]]; }), tried: {tex: made}});
+  }
+
+  // A product (or x(x + 5)) = 0: each bracket = 0, as two equations of their
+  // own (eq.or) that the board solves apart.
+  function zeroEach(eq) {
+    if (eq.expression || eq.or) { return fail('There is nothing to split.'); }
+    var sides = [['left', 'right'], ['right', 'left']];
+    for (var i = 0; i < 2; i++) {
+      var mine = eq[sides[i][0]], theirs = eq[sides[i][1]];
+      if (mine.length !== 1 || !zeroSide(theirs)) { continue; }
+      var item = mine[0], parts = null;
+      if (isProduct(item)) { parts = item.factors.map(function (f) { return f.terms; }); }
+      else if (isGroup(item) && !item.under && !item.root && !hasBottom(item.k) && hasLetters(item.k)) {
+        parts = [[{id: 0, n: 1, d: 1, l: copyLetters(item.k.l)}], item.terms];
+      }
+      if (!parts) { continue; }
+      var out = copy(eq);
+      out.or = parts.map(function (terms) {
+        var next = 1;
+        var left = terms.map(function (t) { return termOf(next++, {n: t.n, d: t.d, l: t.l}); });
+        var right = [termOf(next++, number(0, 1))];
+        return {left: left, right: right, next: next, expression: false, goal: null, subject: null,
+                tagLetters: eq.tagLetters, positive: false, names: eq.names, values: eq.values, simplest: false};
+      });
+      return done(out, 'each bracket = 0', 'one bracket or the other is 0', {});
+    }
+    return fail('Split works on brackets multiplied together = 0.');
+  }
+
+  // The answers of a split board, once every part is solved: x = -2 or x = -3.
+  function solvedOr(parts) {
+    var answers = parts.map(solved);
+    if (answers.some(function (a) { return !a || a.flipped; })) { return null; }
+    return {letter: answers[0].letter, value: answers.map(function (a) { return a.value; }).join(' or '),
+            tex: answers.map(function (a) { return a.tex; }).join('\\quad\\text{or}\\quad '), answers: answers};
+  }
+
   // --- What can be done -----------------------------------------------------
 
   // Does a term inside a bracket have a move of its own there: a like term
@@ -1593,7 +1776,11 @@ show for a moment before the result settles (3 x x + 3 x 4).
     } else {
       offer({kind: 'divide', args: [id]});
       if (isGroup(item) && !item.under) { offer({kind: 'divide', args: [id, 'bracket']}); }
-      if (isGroup(item) && !item.under && hasBottom(item.k)) { offer({kind: 'divide', args: [id, 'factor']}); }
+      if (isGroup(item) && !item.under && hasBottom(item.k)) {
+        offer({kind: 'divide', args: [id, 'factor']});
+        offer({kind: 'divide', args: [id, 'front']}, 'the front across');
+        offer({kind: 'expand', args: [id, 'front']}, 'the front in');
+      }
     }
     // Expanding is offered from anywhere in a bracket: its factor, its
     // parentheses, or a term inside it.
@@ -1626,7 +1813,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
                absorb: absorb,
                factorise: factorise, simplify: simplify, swap: swap, reorder: reorder,
                substitute: substitute, root: rootBoth, name: nameLetter, multiply: multiply,
-               power: powerOut, minus: minus, square: squareBoth};
+               power: powerOut, minus: minus, square: squareBoth, pair: tryPair, zero: zeroEach};
     return fns[move.kind].apply(null, [eq].concat(move.args || []));
   }
 
@@ -1929,7 +2116,8 @@ show for a moment before the result settles (3 x x + 3 x 4).
       var terms = group.terms.map(function (t, j) { return termTex(t, j, ctx); }).join('');
       var front = {n: Math.abs(group.k.n), d: 1, l: topLetters(group.k)};
       var top = front.n === 1 && isEmpty(front.l) ? terms
-                : numbered(monoTex(front), front) + '\\left(' + terms + '\\right)';
+                : '\\htmlData{kf=' + group.id + '}{' + numbered(monoTex(front), front) + '}' +
+                  '\\left(' + terms + '\\right)';
       var under = partsTex(group.k).bottom;
       if (isEmpty(bottomLetters(group.k))) { under = '\\htmlClass{ak-num}{' + under + '}'; }
       return '\\htmlData{t=' + group.id + ', f=g}{' + signTex(group.k.n < 0, index) +
@@ -2025,6 +2213,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     across: across, collect: collect, divide: divide, expand: expand, split: split, absorb: absorb,
     factorise: factorise, simplify: simplify, swap: swap, reorder: reorder, substitute: substitute, root: rootBoth, name: nameLetter, multiply: multiply,
     held: held, valueMove: valueMove, power: powerOut, minus: minus, firstPower: firstPower, square: squareBoth,
+    quadraticZero: quadraticZero, factorPairs: factorPairs, pair: tryPair, zero: zeroEach, solvedOr: solvedOr,
     available: available, play: play, solved: solved, finished: finished, insideMoves: insideMoves,
     tex: tex, plainTex: plainTex, bodyText: bodyText, cancelSteps: cancelSteps
   };

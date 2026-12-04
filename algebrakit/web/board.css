@@ -87,3 +87,24 @@
   font-weight: 600; }
 .ak-pill { background: var(--wash-strong); color: var(--accent); }
 .ak-tool { background: var(--wash); color: var(--muted); }
+/* Quadratics: Factorise (factor pair chips onto empty brackets) and the
+   small boards of a split (each bracket = 0). */
+.ak-quad { display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 10px; margin: 6px 0; }
+.ak-quad:empty { display: none; }
+.ak-slots { flex-basis: 100%; text-align: center; font-size: 24px; padding: 6px 0;
+  border-radius: 12px; transition: background 150ms; }
+.ak-slots.ak-slots-on { background: var(--wash-strong); }
+.ak-pairs { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ak-pair { cursor: pointer; padding: 8px 14px; border-radius: 12px; font-size: 18px; font-weight: 600;
+  background: var(--wash-strong); color: var(--accent); touch-action: none; user-select: none;
+  -webkit-user-select: none; }
+.ak-pair.ak-tried { opacity: 0.35; text-decoration: line-through; }
+.ak-check { flex-basis: 100%; text-align: center; font-size: 18px; min-height: 1.4em; }
+.ak-or { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 8px; }
+.ak-or:empty { display: none; }
+.ak-or-word { align-self: center; font-size: 20px; font-weight: 650; color: var(--muted); }
+.ak-board.ak-child { flex: 1 1 240px; min-width: 0; border: 1px solid var(--wash-strong);
+  border-radius: 14px; padding: 4px; }
+.ak-child [data-ak-tool="tape"] { display: none; }
+.ak-want { color: var(--muted); font-size: 16px; margin-top: 2px; }

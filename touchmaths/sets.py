@@ -14,7 +14,7 @@ the contracts.py shape, script included) and add an entry to SETS. No
 JavaScript, unless it needs a step kind the stage does not have yet.
 """
 from . import (angles, contracts, facts, formulas, shapes, nonright, parallel, perimeter, phases, polygons, pythagoras,
-               sequences, solving, subject, teach, trig, two_triangles, variety)
+               quadratics, sequences, solving, subject, teach, trig, two_triangles, variety)
 
 
 def perimeter_level(shape, setup):
@@ -67,6 +67,10 @@ def solving_level(kind):
 
 def subject_level(kind):
     return lambda rng: subject.question(rng, kind)
+
+
+def quadratic_level(kind):
+    return lambda rng: quadratics.question(rng, kind)
 
 
 def formula_level(keys, setup):
@@ -228,6 +232,16 @@ SETS = {
             (6, 'Inside a root: T = 2\u03c0\u221a(l/g) for l', subject_level('inside')),
         ],
     },
+    'quadratics': {
+        'title': 'Quadratics',
+        'levels': [
+            (1, 'Factorise: x\u00b2 + 5x + 6 = 0', quadratic_level('positive')),
+            (2, 'With negatives: x\u00b2 - 2x - 8 = 0', quadratic_level('negative')),
+            (3, 'Take x out: x\u00b2 + 5x = 0', quadratic_level('take_out')),
+            (4, 'Difference of two squares: x\u00b2 - 9 = 0', quadratic_level('squares')),
+            (5, 'Rearrange first: x\u00b2 + 2x = 15', quadratic_level('rearrange')),
+        ],
+    },
     'shapes': {
         'title': 'Shapes and formulas',
         'levels': [
@@ -251,7 +265,7 @@ SETS = {
         ],
     },
 }
-ORDER = ('equations', 'subject', 'perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas',
+ORDER = ('equations', 'subject', 'quadratics', 'perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas',
          'shapes', 'sequences')
 
 

@@ -275,6 +275,8 @@ def side_tex(node):
     left, right = side_tex(node[1]), side_tex(node[2])
     if kind == '/':
         return '\\frac{%s}{%s}' % (bare(node[1], left), bare(node[2], right))
+    if kind == '^':
+        return '%s^{%s}' % (left, right)        # x^2: the 2 raised
     if kind == '*':
         return left + right                     # 3x, 2(x + 1): written side by side
     return '%s %s %s' % (left, kind, right)

@@ -107,12 +107,19 @@ var g = b.left[0].id, bx = b.left[0].terms[0].id, b4 = b.left[0].terms[1].id, b2
 check(E.bodyText(b.left[0]) === '3(x + 4)', 'bracket text');
 check(!E.across(b, b4).ok && /inside a bracket/.test(E.across(b, b4).reason), 'inner term cannot cross');
 
+// Multiply every held term of a board (the taps after expanding).
+function multiplyAll(eq) {
+  var ids = [];
+  eq.left.concat(eq.right).forEach(function (t) { if (E.held(t)) { ids.push(t.id); } });
+  ids.forEach(function (id) { eq = E.multiply(eq, id).eq; });
+  return eq;
+}
 var ex = E.expand(b, g);
-check(ex.ok && side(ex.eq, 'left') === '3/1x 12/1', 'expand 3(x + 4) = 3x + 12');
+check(ex.ok && E.bodyText(ex.eq.left[0]) === '3 \u00d7 x' && E.bodyText(ex.eq.left[1]) === '3 \u00d7 4',
+      'expand 3(x + 4): held, 3 \u00d7 x + 3 \u00d7 4 (2026-12-04)');
+check(side(multiplyAll(ex.eq), 'left') === '3/1x 12/1', 'then a tap each: 3x + 12');
 check(ex.eq.left[0].id === bx && ex.eq.left[1].id === b4, 'expand keeps inner ids');
-var ov = ex.working;
-check(E.tex(ex.eq, ov).indexOf('3\\times 4') >= 0 && E.tex(ex.eq, ov).indexOf('3\\times x') >= 0,
-      'expand working shows 3 x x + 3 x 4');
+check(/\\times/.test(E.tex(ex.eq)) && /mx=/.test(E.tex(ex.eq)), 'the held \u00d7 is drawn, a tap each');
 
 var dv = E.divide(b, g);
 check(dv.ok && side(dv.eq, 'left') === '1/1x 4/1' && side(dv.eq, 'right') === '21/3', 'divide by bracket factor');
@@ -122,7 +129,7 @@ var b2 = E.make({left: [{k: 2, terms: [{n: 1, v: 'x'}, {n: -3}]}, {n: 5}], right
 check(/whole side/.test(E.divide(b2, b2.left[0].id).reason), 'bracket factor refused when not alone');
 var acrossGroup = E.across(b2, b2.left[0].id);
 check(acrossGroup.ok && acrossGroup.label === '\u22122(x \u2212 3)', 'bracket crosses as \u22122(x \u2212 3)');
-check(E.expand(acrossGroup.eq, b2.left[0].id).eq.right.map(function (t) { return t.n; }).join(',') === '1,-2,6',
+check(multiplyAll(E.expand(acrossGroup.eq, b2.left[0].id).eq).right.map(function (t) { return t.n; }).join(',') === '1,-2,6',
       'expanding \u22122(x \u2212 3) gives \u22122x + 6');
 
 // factorise 6x + 15 = 9
@@ -472,7 +479,7 @@ check(mm.ok && E.bodyText(mm.eq.left[0]) === '(y + 1)(x − 1)', 'several terms 
 var ax2 = E.make({left: [{k: 1, kv: 'a', terms: [{n: 1, v: 'x'}, {n: 2}]}], right: [{n: 1, l: {b: 1, x: 1}}], subject: 'b'});
 var ax2s = E.swap(ax2).eq;
 var ab2 = E.divide(ax2s, ax2s.left[0].id);
-check(ab2.ok && E.bodyText(ab2.eq.right[0]) === 'a(x + 2)/x' && E.tex(ab2.eq).indexOf('\\frac{a\\left(') >= 0,
+check(ab2.ok && E.bodyText(ab2.eq.right[0]) === 'a(x + 2)/x' && /\\frac\{\\htmlData\{kf=\d+\}\{a\}\\left\(/.test(E.tex(ab2.eq)),
       'a(x + 2) over x written a(x + 2)/x');
 
 // The bracket alone: data-b, divide by it, insideMoves
@@ -816,7 +823,7 @@ var fr10 = E.divide(frac, frac.left[0].id, 'bottom');
 check(fr10.ok && side(fr10.eq, 'left') === '540/1' && E.bodyText(fr10.eq.right[0]) === '10(3x + 4)' &&
       fr10.word === 'multiply both sides by 10', '540 = 10(3x + 4): the other side in a bracket');
 var frEx = E.expand(fr10.eq, fr10.eq.right[0].id);
-check(frEx.ok && side(frEx.eq, 'right') === '30/1x 40/1', 'then expand: 30x + 40');
+check(frEx.ok && side(multiplyAll(frEx.eq), 'right') === '30/1x 40/1', 'then expand (and a tap each): 30x + 40');
 var frOne = E.make({left: [{n: 540, d: 10}], right: [{n: 3, v: 'x'}]});
 check(side(E.divide(frOne, 1, 'bottom').eq, 'right') === '30/1x', 'one term: 540 = 30x as before');
 var frDiv = E.make({left: [{n: 3, v: 'x'}], right: [{n: 12}, {n: 6}]});
@@ -868,7 +875,7 @@ check(u7.ok && u7.eq.left[0].h[0].n === 7 && E.bodyText(u7.eq.left[1]) === '3(4 
       E.bodyText(u7.eq.right[0]) === '35(4 \u2212 x)', 'then the 7: 7 \u00d7 2 - 3(4 - x) = 35(4 - x)');
 check(/htmlData\{f=n\}\{4\}/.test(E.tex(und)) && /htmlData\{f=x1\}/.test(E.tex(und).split('k=1')[1]),
       'the bracket underneath keeps its colours');
-check(E.tex(ub.eq).indexOf('\\htmlClass{ak-num}{3}\\left(') >= 0 && E.tex(ub.eq).indexOf('\\htmlClass{ak-num}{7}') >= 0,
+check(E.tex(ub.eq).indexOf('\\htmlClass{ak-num}{3}}\\left(') >= 0 && E.tex(ub.eq).indexOf('\\htmlClass{ak-num}{7}') >= 0,
       'a fraction bracket\'s number in front and its number bottom in the number colour');
 check(ub.effects.through && ub.effects.through.into.length === 2, 'through: which terms took the multiplier, for the board');
 var two = E.make({left: [{k: 1, terms: [{n: 2}], under: [{n: 1, v: 'x'}, {n: 1}]}, {k: 1, terms: [{n: 1}], under: [{n: 1, v: 'x'}]}],
@@ -909,6 +916,62 @@ check(v2.ok && side(v2.eq, 'left') === '1/1u2 2/1as' && side(v2.eq, 'right') ===
 var twoSide = E.make({left: [{k: 1, terms: [{n: 1, v: 'x'}], root: true}], right: [{n: 1, v: 'y'}, {n: 1}], subject: 'x'});
 var ts = E.square(twoSide, twoSide.left[0].id);
 check(ts.ok && E.isProduct(ts.eq.right[0]) && E.bodyText(ts.eq.right[0]) === '(y + 1)(y + 1)', '√x = y + 1: x = (y + 1)(y + 1), to expand');
+
+// The number in front of a fraction bracket (2026-12-04): 5(x + 6)/7.
+var front = E.make({left: [{k: 5, kd: 7, terms: [{n: 1, v: 'x'}, {n: 6}]}], right: [{n: 10}]});
+check(/\\htmlData\{kf=1\}/.test(E.tex(front)), 'the 5 is its own piece (data-kf)');
+var fin = E.expand(front, 1, 'front');
+check(fin.ok && E.bodyText(fin.eq.left[0]) === '(5 × x + 5 × 6)/7', 'the 5 into the bracket: (5 × x + 5 × 6)/7');
+var fac = E.divide(front, 1, 'front');
+check(fac.ok && E.bodyText(fac.eq.left[0]) === '(x + 6)/7' && side(fac.eq, 'right') === '10/5' &&
+      fac.word === 'divide both sides by 5', 'the 5 across =: (x + 6)/7 = 10/5');
+check(E.divide(front, 1, 'factor').ok && E.bodyText(E.divide(front, 1, 'factor').eq.left[0]) === '35(x + 6)/7',
+      'the 7 across as before: 35(x + 6)/7 = 70');
+check(!E.expand(E.make({left: [{k: 1, kd: 7, terms: [{n: 1, v: 'x'}]}], right: [{n: 1}]}), 1, 'front').ok,
+      'nothing in front: refused');
+var negIn = E.make({left: [{k: -2, terms: [{n: -1, v: 'x'}, {n: -3}]}], right: [{n: 4}]});
+var ni = E.expand(negIn, 1);
+check(ni.ok && E.bodyText(ni.eq.left[0]) === '(−2) × (−1) × x' && ni.eq.left[0].n === 1 &&
+      side(multiplyAll(ni.eq), 'left') === '2/1x 6/1', '-2(-x - 3): held signs, then 2x + 6');
+var letterK = E.make({left: [{k: 1, kv: 'x', terms: [{n: 1, v: 'x'}, {n: 3}]}], right: null, goal: 'expand'});
+check(side(E.expand(letterK, 1).eq, 'left') === '1/1x2 3/1x', 'a letter in front still expands at once: x(x + 3)');
+// Substitution working keeps a fraction's shape.
+var bh = E.make({left: [{n: 1, v: 'A'}], right: [{n: 1, d: 2, l: {b: 1, h: 1}}]});
+var bw = E.substitute(bh, 'b', {n: 6, d: 1});
+check(/\\frac\{\\htmlData\{v=b\}\{6\}\\times h\}\{2\}/.test(E.tex(bw.eq, bw.working)), 'b = 6 into bh/2: working (6 × h)/2');
+
+// Quadratics, phase 1 (2026-12-04): try the factor pairs, then each bracket = 0.
+var qz = E.make({left: [{n: 1, v: 'x', p: 2}, {n: 5, v: 'x'}, {n: 6}], right: [{n: 0}]});
+var qq = E.quadraticZero(qz);
+check(qq && qq.a === 1 && qq.b === 5 && qq.c === 6 && qq.side === 'left', 'x² + 5x + 6 = 0 is a quadratic = 0');
+check(E.quadraticZero(E.swap(qz).eq).side === 'right', '0 = x² + 5x + 6 too');
+check(!E.quadraticZero(E.make({left: [{n: 1, v: 'x', p: 2}, {n: 5, v: 'x'}], right: [{n: 6}]})), '= 6: not yet (everything on one side first)');
+check(!E.quadraticZero(E.make({left: [{n: 2, v: 'x'}, {n: 6}], right: [{n: 0}]})), 'no x²: not a quadratic');
+check(JSON.stringify(E.factorPairs(6)) === '[[-6,-1],[-3,-2],[1,6],[2,3]]', 'pairs of 6, negatives too');
+check(JSON.stringify(E.factorPairs(-6)) === '[[-6,1],[-3,2],[-2,3],[-1,6]]', 'pairs of -6');
+check(E.factorPairs(0).length === 0, 'no pairs of 0');
+var miss = E.pair(qz, 2, 4);
+check(!miss.ok && miss.tried && miss.tried.end && /not 6/.test(miss.reason), '(x + 2)(x + 4): 8, not 6');
+var mid = E.pair(qz, 1, 6);
+check(!mid.ok && mid.tried.middle && !mid.tried.end && /7x, not 5x/.test(mid.reason), '(x + 1)(x + 6): the middle is 7x, not 5x');
+var hit = E.pair(qz, 2, 3);
+check(hit.ok && E.isProduct(hit.eq.left[0]) && E.bodyText(hit.eq.left[0]) === '(x + 2)(x + 3)', '(x + 2)(x + 3) = 0');
+var each = E.zero(hit.eq);
+check(each.ok && each.eq.or.length === 2 && E.bodyText(each.eq.or[0].left[1]) === '2' && each.eq.or[1].right[0].n === 0,
+      'each bracket = 0: x + 2 = 0 or x + 3 = 0');
+var first = E.across(each.eq.or[0], each.eq.or[0].left[1].id).eq, second = E.across(each.eq.or[1], each.eq.or[1].left[1].id).eq;
+var both = E.solvedOr([first, second]);
+check(both && both.value === '-2 or -3', 'solved apart: x = -2 or x = -3');
+check(!E.solvedOr([first, each.eq.or[1]]), 'not solved until both are');
+var take = E.make({left: [{n: 1, v: 'x', p: 2}, {n: 5, v: 'x'}], right: [{n: 0}]});
+var tx = E.factorise(take, 'left');
+var tz = E.zero(tx.eq);
+check(tz.ok && E.solved(tz.eq.or[0]).value === '0', 'x(x + 5) = 0: x = 0 straight away');
+var sq = E.make({left: [{n: 1, v: 'x', p: 2}, {n: -9}], right: [{n: 0}]});
+check(E.pair(sq, -3, 3).ok && E.bodyText(E.pair(sq, -3, 3).eq.left[0]) === '(x − 3)(x + 3)', 'x² - 9 = 0: (x - 3)(x + 3)');
+check(!E.zero(qz).ok, 'nothing to split before factorising');
+check(/split the middle/.test(E.pair(E.make({left: [{n: 2, v: 'x', p: 2}, {n: 5, v: 'x'}, {n: 2}], right: [{n: 0}]}), 1, 2).reason),
+      'a ≠ 1: split the middle term instead');
 
 // Loaded the way a page loads it (no module), the engine must publish
 // itself as AlgebraEngine. (2026-11-29: a function named root hid the
