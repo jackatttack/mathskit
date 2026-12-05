@@ -140,7 +140,7 @@
   // (stage.css --tm-board), since this WebKit gives rects inside a zoomed
   // box in unzoomed units.
   function onBoard(parts, item) {
-    if (!parts.tray.querySelector('.ak-board')) { return false; }
+    if (!parts.tray.querySelector('.tm-board, .ak-board')) { return false; }
     var r = parts.tray.getBoundingClientRect(), c = item.el.getBoundingClientRect();
     var reach = REACH * (window.ekTouch ? window.ekTouch.measure(parts.tray).rect : 1);
     return c.right > r.left - reach && c.left < r.right + reach &&

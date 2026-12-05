@@ -89,7 +89,7 @@ STEPS = {
 MAKES_BOARD = ('drop', 'board')
 PHASES = ('setup', 'substitute', 'solve', 'check')
 REQUIRED = ('id', 'topic', 'statement', 'script', 'board', 'answer')
-BOARD_KINDS = ('algebra',)
+BOARD_KINDS = ('algebra', 'number')
 
 
 class BadQuestion(ValueError):
@@ -173,8 +173,13 @@ def check(question):
             # After a check (a carry or a say) the next board starts a new round.
             reached = PHASES.index(phase) if PHASES[reached] == 'check' else max(reached, PHASES.index(phase))
     board = question['board']
-    if board.get('kind') not in BOARD_KINDS or not board.get('equation'):
-        problems.append('the board needs kind %s and an equation' % ' or '.join(BOARD_KINDS))
+    kind = board.get('kind')
+    if kind not in BOARD_KINDS:
+        problems.append('the board needs kind %s' % ' or '.join(BOARD_KINDS))
+    elif kind == 'algebra' and not board.get('equation'):
+        problems.append('an algebra board needs an equation')
+    elif kind == 'number' and not isinstance(board.get('tiles'), list):
+        problems.append('a number board needs a tiles list')
     if problems:
         raise BadQuestion('%s: %s' % (question['id'], '; '.join(problems)))
     return question

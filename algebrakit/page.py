@@ -24,8 +24,8 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, 'web')
 
-# The board's own files, in load order: the engine first, the board uses it.
-SCRIPTS = ('engine.js', 'board.js')
+# The board's own files, in load order: shared core, engine, then board.
+SCRIPTS = ('board_core.js', 'engine.js', 'board.js')
 STYLES = ('board.css',)
 
 # KaTeX: bundled beside the project in a release (katex/), else the shared

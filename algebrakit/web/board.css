@@ -108,3 +108,14 @@
   border-radius: 14px; padding: 4px; }
 .ak-child [data-ak-tool="tape"] { display: none; }
 .ak-want { color: var(--muted); font-size: 16px; margin-top: 2px; }
+.ak-formula-box { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: center;
+  align-items: center; gap: 10px; padding: 8px 4px; }
+.ak-formula-line { flex-basis: 100%; text-align: center; font-size: 22px; padding: 6px 0; }
+.ak-abc-row { flex-basis: 100%; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.ak-abc-a { color: #3fb950; }
+.ak-abc-b { color: #58a6ff; }
+.ak-abc-c { color: #f778ba; }
+.ak-froots { flex-basis: 100%; display: flex; justify-content: center; align-items: center;
+  gap: 12px; flex-wrap: wrap; padding: 6px 0; }
+.ak-froot { font-size: 22px; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid var(--wash-strong); background: var(--wash); }

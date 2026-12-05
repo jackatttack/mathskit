@@ -1,4 +1,5 @@
 /* algebrakit board: draws an equation with KaTeX and lets fingers move it.
+   Role: present, gather · Part of: algebrakit/board
 
 A board is any element with data-ak-board holding the starting equation
 as JSON ({left: [{n, d, v}], right: [...]}). A MutationObserver finds new
@@ -119,73 +120,16 @@ never a Python frame loop.
   var FAMILY_PALETTE = ['#3fb950', '#f778ba', '#a5d6ff', '#e3b341', '#ff7b72'];
 
   var E = window.AlgebraEngine;
+  var Core = window.BoardCore;
 
-  // Draw TeX into the live line, shrinking it to fit the board's width
-  // (the working for (x + 2)(x + 3) is four products long).
-  function render(el, tex) {
-    window.katex.render(tex, el, {displayMode: true, trust: true, strict: false,
-                                  throwOnError: false});
-    fit(el);
-  }
-
-  // Shrink the drawn line to the room it has now, from its full size. Run
-  // again when the room changes (a host's focus view, a resize): a line
-  // shrunk for a narrow column otherwise stays small on a wide board.
-  function fit(el) {
-    var maths = el.querySelector('.katex');
-    if (!maths) { return; }
-    maths.style.fontSize = '';
-    var room = el.clientWidth - 8, wanted = maths.scrollWidth;
-    if (wanted > room && room > 0) {
-      var size = parseFloat(window.getComputedStyle(maths).fontSize);
-      maths.style.fontSize = (size * Math.max(SMALLEST, room / wanted)) + 'px';
-    }
-  }
-
-  // --- Page zoom ---------------------------------------------------------------
-  //
-  // editorkit's pinch zoom is CSS zoom on the page (pinch='reflow'). Three
-  // measures then differ: a touch's clientX/Y (screen points), the rects
-  // getBoundingClientRect gives (this old WebKit may or may not apply the
-  // zoom to them), and the CSS pixels that style.left and translate are
-  // written in (drawn zoomed). measure() reads both ratios from the page
-  // rather than assuming either; at zoom 1 both are 1 and nothing changes.
-  //   zoom   screen points per CSS pixel (CSS zoom multiplied up the tree)
-  //   rect   rect units per CSS pixel (a rect's width over offsetWidth)
-  // 2026-11-21: zoomed in, the lifted piece ran ahead of the finger.
-
-  function pageZoom(el) {
-    var zoom = 1;
-    for (var node = el; node && node.nodeType === 1; node = node.parentNode) {
-      var value = parseFloat(window.getComputedStyle(node).zoom);
-      if (value > 0) { zoom *= value; }
-    }
-    return zoom;
-  }
-
-  function measure(el) {
-    var width = el.offsetWidth;
-    var rect = width ? el.getBoundingClientRect().width / width : 1;
-    return {zoom: pageZoom(el) || 1, rect: rect || 1};
-  }
-
-  // Where each [data-attr] piece sits inside root, in CSS pixels (ready for
-  // style.left and translate inside root).
-  function rectsOf(root, attr) {
-    var out = {};
-    var base = root.getBoundingClientRect();
-    var scale = measure(root).rect;
-    var els = root.querySelectorAll('[data-' + attr + ']');
-    for (var i = 0; i < els.length; i++) {
-      var r = els[i].getBoundingClientRect();
-      out[els[i].getAttribute('data-' + attr)] = {
-        left: (r.left - base.left) / scale, top: (r.top - base.top) / scale,
-        width: r.width / scale, height: r.height / scale,
-        html: els[i].outerHTML
-      };
-    }
-    return out;
-  }
+  // Shared board primitives live in board_core.js so future kits reuse them.
+  function render(el, tex) { Core.render(el, tex, SMALLEST); }
+  function fit(el) { Core.fit(el, SMALLEST); }
+  var measure = Core.measure;
+  var rectsOf = Core.rectsOf;
+  var closest = Core.closest;
+  var anchor = Core.anchor;
+  var at = Core.at;
 
   function Board(el, shape) {
     this.el = el;
@@ -199,6 +143,7 @@ never a Python frame loop.
     // A small board of a split (x + 2 = 0) starts from a made equation and
     // tells only its parent when it is solved.
     this.child = !!shape.child;
+    this.stepper = new Core.Stepper();
     this.start = shape.eq ? E.copy(shape.eq) : E.make(shape);
     this.restart();
     this.build();
@@ -309,6 +254,7 @@ never a Python frame loop.
     this.live = this.el.querySelector('.ak-live');
     this.ghosts = this.el.querySelector('.ak-ghosts');
     this.note = this.el.querySelector('.ak-note');
+    this.notes = new Core.Notes(this.note, NOTE_MS);
     this.pills = this.el.querySelector('.ak-pills');
     this.quadBox = this.el.querySelector('.ak-quad');
     this.orBox = this.el.querySelector('.ak-or');
@@ -332,11 +278,8 @@ never a Python frame loop.
     if (answer && !answer.flipped) {
       this.say('Solved: ' + answer.letter + ' = ' + answer.value.replace('-', '\u2212'), true);
       this.sayAnswer(answer);
-      // Tell the page (a touchmaths stage waits on this to go on).
-      if (window.CustomEvent) {
-        this.el.dispatchEvent(new CustomEvent('ak-solved', {bubbles: !this.child,
-          detail: {letter: answer.letter, value: answer.value}}));
-      }
+      // Tell the page (a touchmaths stage waits on tm-solved to go on).
+      Core.emitSolved(this.el, {letter: answer.letter, value: answer.value}, !this.child);
     } else if (answer) {
       this.say('Tap = to swap the sides and finish.', true);
     }
@@ -347,49 +290,16 @@ never a Python frame loop.
   // t = (v - u)/a reads as a fraction, not slashes. The plain words stay
   // as the fallback when the answer has no TeX.
   Board.prototype.sayAnswer = function (answer) {
-    if (!answer.tex || !window.katex) { return; }
-    var holder = document.createElement('span');
-    try {
-      window.katex.render('\\text{Solved: }' + answer.tex, holder,
-                          {throwOnError: false, trust: true, strict: false});
-    } catch (error) {
-      return;
-    }
-    this.paint(holder);
-    this.note.innerHTML = '';
-    this.note.appendChild(holder);
+    if (!answer.tex) { return; }
+    var self = this;
+    this.notes.sayTex('\\text{Solved: }' + answer.tex, function (holder) { self.paint(holder); });
   };
 
   // The tape: each earlier line with the move that followed it (tap one to
   // go back to it), and below the live line the steps after this one when
   // the board has gone back (dimmed; tap one to go forward to it).
   Board.prototype.drawTrail = function () {
-    var html = '';
-    for (var i = 0; i < this.history.length; i++) {
-      // Only the small pill goes back (the line itself is easy to hit by accident).
-      html += '<div class="ak-line"><span class="ak-line-tex" data-ak-line="' + i + '"></span>' +
-              '<span class="ak-line-op">' + this.history[i].label + '</span>' +
-              '<span class="ak-line-go" data-ak-step="' + i + '">\u21ba</span></div>';
-    }
-    this.trail.innerHTML = html;
-    var spans = this.trail.querySelectorAll('[data-ak-line]');
-    for (var j = 0; j < spans.length; j++) {
-      window.katex.render(E.plainTex(this.history[j].eq), spans[j],
-                          {displayMode: false, trust: true, strict: false, throwOnError: false});
-    }
-    var later = '';
-    for (var a = 0; a < this.ahead.length; a++) {
-      later += '<div class="ak-line ak-line-ahead">' +
-               '<span class="ak-line-op">' + this.ahead[a].label + '</span>' +
-               '<span class="ak-line-tex" data-ak-ahead="' + a + '"></span>' +
-               '<span class="ak-line-go" data-ak-forward="' + a + '">\u21bb</span></div>';
-    }
-    this.aheadBox.innerHTML = later;
-    var next = this.aheadBox.querySelectorAll('[data-ak-ahead]');
-    for (var b = 0; b < next.length; b++) {
-      window.katex.render(E.plainTex(this.ahead[b].eq), next[b],
-                          {displayMode: false, trust: true, strict: false, throwOnError: false});
-    }
+    Core.drawTrail(this.trail, this.aheadBox, this.history, this.ahead, E.plainTex, 'eq');
   };
 
   // Hide or show the tape (the working above and the steps below).
@@ -403,14 +313,10 @@ never a Python frame loop.
   // to be gone forward to. Pieces fly back (they keep their ids).
   Board.prototype.backTo = function (index) {
     if (this.busy || index < 0 || index >= this.history.length) { return; }
-    var steps = this.history.slice(index);
-    var waiting = [];
-    for (var i = 0; i < steps.length; i++) {
-      waiting.push({label: steps[i].label, eq: i + 1 < steps.length ? steps[i + 1].eq : this.eq});
-    }
-    this.ahead = waiting.concat(this.ahead);
-    this.eq = this.history[index].eq;
-    this.history = this.history.slice(0, index);
+    var next = Core.stepBack(this.history, this.ahead, this.eq, index, 'eq');
+    this.eq = next.current;
+    this.history = next.history;
+    this.ahead = next.ahead;
     this.selected = null;
     this.hush();
     this.draw({effects: {}});
@@ -419,10 +325,10 @@ never a Python frame loop.
   // Go forward to dimmed step index, replaying the steps up to it.
   Board.prototype.forwardTo = function (index) {
     if (this.busy || index < 0 || index >= this.ahead.length) { return; }
-    for (var i = 0; i <= index; i++) {
-      this.history.push({eq: this.eq, label: this.ahead[0].label});
-      this.eq = this.ahead.shift().eq;
-    }
+    var next = Core.stepForward(this.history, this.ahead, this.eq, index, 'eq');
+    this.eq = next.current;
+    this.history = next.history;
+    this.ahead = next.ahead;
     this.selected = null;
     this.hush();
     this.draw({effects: {}});
@@ -447,20 +353,8 @@ never a Python frame loop.
     }
   };
 
-  Board.prototype.say = function (text, stay) {
-    var note = this.note;
-    note.textContent = text;
-    note.classList.add('ak-note-on');
-    clearTimeout(this.noteTimer);
-    if (!stay) {
-      this.noteTimer = setTimeout(function () { note.classList.remove('ak-note-on'); }, NOTE_MS);
-    }
-  };
-
-  Board.prototype.hush = function () {
-    clearTimeout(this.noteTimer);
-    this.note.classList.remove('ak-note-on');
-  };
+  Board.prototype.say = function (text, stay) { this.notes.say(text, stay); };
+  Board.prototype.hush = function () { this.notes.hush(); };
 
   // --- Moves ------------------------------------------------------------------
 
@@ -499,25 +393,8 @@ never a Python frame loop.
   // board skips straight to the result (skip). 2026-12-03: the
   // simplify and 7\u00b2 animations should be skippable.
 
-  Board.prototype.wait = function (ms, fn) {
-    var self = this;
-    var entry = {fn: fn};
-    entry.timer = setTimeout(function () {
-      if (self.pending === entry) { self.pending = null; }
-      fn();
-    }, ms);
-    this.pending = entry;
-  };
-
-  // Run every waiting pause now (one may start another: run those too).
-  Board.prototype.skip = function () {
-    for (var guard = 0; this.pending && guard < 10; guard++) {
-      var entry = this.pending;
-      this.pending = null;
-      clearTimeout(entry.timer);
-      entry.fn();
-    }
-  };
+  Board.prototype.wait = function (ms, fn) { this.stepper.wait(ms, fn); };
+  Board.prototype.skip = function () { this.stepper.skip(); };
 
   // Simplifying shows its working before the answer: the fraction is
   // written as common factor times what is left, the common factors are
@@ -687,33 +564,10 @@ never a Python frame loop.
   };
 
   Board.prototype.ghost = function (from, into, ms) {
-    ms = ms || FLY_MS;
-    var g = document.createElement('div');
-    g.className = 'ak-ghost katex';
-    g.innerHTML = from.html;
-    g.style.left = from.left + 'px';
-    g.style.top = from.top + 'px';
-    this.ghosts.appendChild(g);
-    g.getBoundingClientRect();
-    g.style.transition = 'transform ' + ms + 'ms cubic-bezier(.2,.8,.2,1), opacity ' +
-                         ms + 'ms ease-in';
-    if (into) {
-      g.style.transform = 'translate(' + (into.left - from.left) + 'px,' +
-                          (into.top - from.top) + 'px) scale(0.6)';
-    }
-    g.style.opacity = '0';
-    setTimeout(function () { if (g.parentNode) { g.parentNode.removeChild(g); } }, ms + 50);
+    Core.ghost(this.ghosts, from, into, ms || FLY_MS, 'ak-ghost katex');
   };
 
   // --- Touch ------------------------------------------------------------------
-
-  function closest(el, attr) {
-    while (el && el.getAttribute) {
-      if (el.hasAttribute(attr)) { return el; }
-      el = el.parentNode;
-    }
-    return null;
-  }
 
   Board.prototype.listen = function () {
     var self = this;
@@ -731,37 +585,6 @@ never a Python frame loop.
       self.tapAt(e.target);
     });
   };
-
-  // --- Where a finger is, in the page's own measure ---------------------------
-  //
-  // Drops are judged against getBoundingClientRect. In the old UIWebView a
-  // touch's clientX/Y can sit well off those rects (seen after editorkit
-  // swaps in a fresh web view: CSS zoom on the page, scrolled back), while
-  // two things stay true: WebKit hands the touch to the right element, and
-  // the finger's movement (clientX/Y differences) is in the rects' measure
-  // (the lifted piece follows the finger). So each touch is anchored where
-  // it went down: if clientX/Y lands on the touched element it is used as it
-  // is; otherwise the offset from it to the centre of that element (a small
-  // KaTeX glyph, so within a few px of the finger) is added to every reading.
-
-  function anchor(touch, target) {
-    var r = target && target.getBoundingClientRect ? target.getBoundingClientRect() : null;
-    if (!r || !r.width) { return [0, 0]; }
-    var x = touch.clientX, y = touch.clientY, slack = 4;
-    if (x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack) {
-      return [0, 0];
-    }
-    return [r.left + r.width / 2 - x, r.top + r.height / 2 - y];
-  }
-
-  // Where the finger is now, in the rects' measure: the anchored starting
-  // point plus the finger's movement, converted from screen points to rect
-  // units (t.measure, taken when the touch went down).
-  function at(t, touch) {
-    var k = t.measure.rect / t.measure.zoom;
-    return [t.x + t.offset[0] + (touch.clientX - t.x) * k,
-            t.y + t.offset[1] + (touch.clientY - t.y) * k];
-  }
 
   Board.prototype.down = function (e) {
     // A touch while working shows skips to the result, and does nothing else.
@@ -1049,10 +872,7 @@ never a Python frame loop.
 
   // Where an element sits in the stage, in CSS pixels (as rectsOf).
   Board.prototype.rectIn = function (el) {
-    var base = this.stage.getBoundingClientRect(), scale = measure(this.stage).rect;
-    var r = el.getBoundingClientRect();
-    return {left: (r.left - base.left) / scale, top: (r.top - base.top) / scale,
-            width: r.width / scale, height: r.height / scale, html: el.outerHTML};
+    return Core.rectIn(this.stage, el);
   };
 
   // Carrying: a dragged term passing over a like term in its place sucks
@@ -1498,8 +1318,29 @@ never a Python frame loop.
     var quadTool = closest(target, 'data-ak-quad');
     if (quadTool) {
       var what = quadTool.getAttribute('data-ak-quad');
-      if (what === 'open') { this.quadOpen = true; this.drawQuad(); }
-      if (what === 'close') { this.quadOpen = false; this.drawQuad(); }
+      if (what === 'open') { this.quadOpen = true; this.formula = null; this.drawQuad(); }
+      if (what === 'close') { this.quadOpen = false; this.formula = null; this.drawQuad(); }
+      if (what === 'formula') {
+        var qf = E.quadraticZero(this.eq);
+        if (qf) {
+          this.quadOpen = false;
+          this.formula = {quad: qf, data: E.quadraticFormula(qf.a, qf.b, qf.c),
+                          put: {a: false, b: false, c: false}, stage: 0, decimal: false};
+          this.drawQuad();
+        }
+      }
+      if (what === 'fput-a' || what === 'fput-b' || what === 'fput-c') {
+        if (this.formula) {
+          this.formula.put[what.slice(5)] = true;
+          this.drawQuad();
+        }
+      }
+      if (what === 'fstep') {
+        if (this.formula) { this.stepFormula(); }
+      }
+      if (what === 'fdec') {
+        if (this.formula) { this.formula.decimal = !this.formula.decimal; this.drawQuad(); }
+      }
       if (what === 'zero') { this.play({kind: 'zero'}); }
       if (what === 'takeout') {
         var q = E.quadraticZero(this.eq);
@@ -1616,17 +1457,144 @@ never a Python frame loop.
 
   var MISS_COLOUR = '#ff7b72';
 
+  var ABC_COLOURS = {a: '#3fb950', b: '#58a6ff', c: '#f778ba'};
+
+  function abcSlot(name, val, filled, wrapNeg) {
+    var col = ABC_COLOURS[name];
+    if (!filled) { return '\\textcolor{' + col + '}{' + name + '}'; }
+    var s = wrapNeg && val < 0 ? '(' + val + ')' : String(val);
+    return '\\textcolor{' + col + '}{' + s + '}';
+  }
+
+  function formulaLineTex(f) {
+    var q = f.quad, d = f.data, p = f.put, v = q.v;
+    if (f.stage === 0) {
+      var nb = p.b ? (q.b < 0 ? '-' + abcSlot('b', q.b, true, true) : '-' + abcSlot('b', q.b, true, false))
+                   : '-' + abcSlot('b', q.b, false, false);
+      var bSq = abcSlot('b', q.b, p.b, true) + '^{2}';
+      var ac = '4 \\times ' + abcSlot('a', q.a, p.a, true) + ' \\times ' + abcSlot('c', q.c, p.c, true);
+      var bot = '2 \\times ' + abcSlot('a', q.a, p.a, true);
+      return v + ' = \\frac{' + nb + ' \\pm \\sqrt{' + bSq + ' - ' + ac + '}}{' + bot + '}';
+    }
+    if (f.stage === 1) {
+      var subOp = d.fourAC < 0 ? ' + ' + Math.abs(d.fourAC) : ' - ' + d.fourAC;
+      return v + ' = \\frac{' + d.negB + ' \\pm \\sqrt{' + d.b2 + subOp + '}}{' + d.den + '}';
+    }
+    if (f.stage === 2) {
+      return v + ' = \\frac{' + d.negB + ' \\pm \\sqrt{' + d.disc + '}}{' + d.den + '}';
+    }
+    if (f.stage === 3) {
+      if (d.noReal) {
+        return v + ' = \\frac{' + d.negB + ' \\pm \\sqrt{' + d.disc + '}}{' + d.den + '}';
+      }
+      var rootTex = d.disc === 0 ? '0' : (d.surd.r === 1 ? String(d.surd.k) :
+                    (d.surd.k === 1 ? '' : String(d.surd.k)) + '\\sqrt{' + d.surd.r + '}');
+      return v + ' = \\frac{' + d.negB + ' \\pm ' + rootTex + '}{' + d.den + '}';
+    }
+    return '';
+  }
+
+  Board.prototype.stepFormula = function () {
+    var f = this.formula;
+    if (!f) { return; }
+    var d = f.data;
+    if (f.stage === 0 && (!f.put.a || !f.put.b || !f.put.c)) { return; }
+    if (f.stage === 2 && d.noReal) {
+      f.stage = 3;
+      this.drawQuad();
+      return;
+    }
+    if (f.stage < 4) {
+      f.stage += 1;
+      // Skip stage 3 if sqrt(disc) is already irreducible non-square (k === 1, r > 1)
+      if (f.stage === 3 && !d.noReal && !d.rational && d.surd && d.surd.k === 1) {
+        f.stage = 4;
+      }
+      this.drawQuad();
+      if (f.stage === 4 && !d.noReal) {
+        var val = d.roots.map(function (r) { return r.value; }).join(' or ');
+        var tex = d.roots.map(function (r) { return f.quad.v + ' = ' + r.tex; }).join('\\quad\\text{or}\\quad ');
+        this.el.classList.add('ak-solved');
+        this.sayTex('\\text{Solved: }' + tex);
+        Core.emitSolved(this.el, {letter: f.quad.v, value: val}, !this.child);
+      }
+    }
+  };
+
+  Board.prototype.drawFormula = function () {
+    var f = this.formula, q = f.quad, d = f.data;
+    var allPut = f.put.a && f.put.b && f.put.c;
+    var html = '<div class="ak-formula-box">';
+    if (f.stage < 4) {
+      html += '<div class="ak-formula-line" data-ak-fline></div>';
+    }
+    if (f.stage === 0) {
+      html += '<div class="ak-abc-row">';
+      ['a', 'b', 'c'].forEach(function (name) {
+        var used = f.put[name] ? ' ak-tried' : '';
+        var val = String(q[name]).replace('-', '\u2212');
+        html += '<span class="ak-pair ak-abc-' + name + used + '" data-ak-quad="fput-' + name + '">' +
+                name + ' = ' + val + '</span>';
+      });
+      html += '</div>';
+      if (allPut) {
+        html += '<span class="ak-pill" data-ak-quad="fstep">Work out squares &amp; products</span>';
+      }
+    } else if (f.stage === 1) {
+      html += '<span class="ak-pill" data-ak-quad="fstep">Work out under the root</span>';
+    } else if (f.stage === 2) {
+      if (d.noReal) {
+        html += '<div class="ak-check">No real solutions: cannot square root a negative number.</div>';
+      } else {
+        var lbl = d.rational ? 'Take the square root' : (d.surd.k > 1 ? 'Simplify the surd' : 'Split \u00b1');
+        html += '<span class="ak-pill" data-ak-quad="fstep">' + lbl + '</span>';
+      }
+    } else if (f.stage === 3) {
+      if (d.noReal) {
+        html += '<div class="ak-check">No real solutions.</div>';
+      } else {
+        html += '<span class="ak-pill" data-ak-quad="fstep">Split \u00b1 into answers</span>';
+      }
+    } else if (f.stage === 4) {
+      html += '<div class="ak-froots">';
+      d.roots.forEach(function (r, idx) {
+        if (idx) { html += '<span class="ak-or-word">or</span>'; }
+        html += '<span class="ak-froot" data-ak-froot="' + idx + '"></span>';
+      });
+      html += '</div>';
+      var showToggle = !d.rational || d.roots.some(function (r) { return r.value.indexOf('/') >= 0; });
+      if (showToggle) {
+        html += '<span class="ak-tool" data-ak-quad="fdec">' + (f.decimal ? 'Show exact' : 'Show 2 d.p.') + '</span>';
+      }
+    }
+    html += '<span class="ak-tool" data-ak-quad="close">Close</span></div>';
+    this.quadBox.innerHTML = html;
+    var fline = this.quadBox.querySelector('[data-ak-fline]');
+    if (fline) { render(fline, formulaLineTex(f)); }
+    var rootsEls = this.quadBox.querySelectorAll('[data-ak-froot]');
+    for (var i = 0; i < rootsEls.length; i++) {
+      var r = d.roots[i];
+      var shown = f.decimal ? q.v + ' \\approx ' + r.dec : q.v + ' = ' + r.tex;
+      render(rootsEls[i], shown);
+    }
+  };
+
   Board.prototype.drawQuad = function () {
     if (!this.quadBox) { return; }
     var quad = E.quadraticZero(this.eq);
     var key = quad ? [quad.a, quad.b, quad.c].join(',') : '';
-    if (key !== this.quadKey) { this.quadKey = key; this.tried = {}; this.quadOpen = false; }
+    if (key !== this.quadKey) { this.quadKey = key; this.tried = {}; this.quadOpen = false; this.formula = null; }
+    if (this.formula && quad && !this.eq.or) {
+      this.drawFormula();
+      return;
+    }
     var html = '';
     if (this.eq.or) {
       html = '';
     } else if (quad && quad.a === 1 && quad.c !== 0) {
       if (!this.quadOpen) {
-        html = '<span class="ak-pill" data-ak-quad="open">Factorise</span>';
+        html = '<span class="ak-pill" data-ak-quad="open">Factorise</span>' +
+               '<span class="ak-pill" data-ak-quad="formula">Use the formula</span>';
       } else {
         var pairs = E.factorPairs(quad.c), tried = this.tried || {};
         html = '<div class="ak-slots" data-ak-slots></div>' +
@@ -1638,7 +1606,10 @@ never a Python frame loop.
                '<span class="ak-tool" data-ak-quad="close">Close</span>';
       }
     } else if (quad && quad.c === 0) {
-      html = '<span class="ak-pill" data-ak-quad="takeout">Take ' + quad.v + ' out</span>';
+      html = '<span class="ak-pill" data-ak-quad="takeout">Take ' + quad.v + ' out</span>' +
+             '<span class="ak-pill" data-ak-quad="formula">Use the formula</span>';
+    } else if (quad) {
+      html = '<span class="ak-pill" data-ak-quad="formula">Use the formula</span>';
     } else if (E.zero(this.eq).ok) {
       html = '<span class="ak-pill" data-ak-quad="zero">Each bracket = 0</span>';
     }
@@ -1690,13 +1661,7 @@ never a Python frame loop.
   };
 
   // The note as maths (a pair that works: (x + 2)(x + 3) = x\u00b2 + 5x + 6 \u2713).
-  Board.prototype.sayTex = function (tex) {
-    var holder = document.createElement('span');
-    window.katex.render(tex, holder, {throwOnError: false, trust: true, strict: false});
-    this.note.innerHTML = '';
-    this.note.appendChild(holder);
-    this.note.classList.add('ak-note-on');
-  };
+  Board.prototype.sayTex = function (tex) { this.notes.sayTex(tex); };
 
   // The small boards of a split: made when the board's equation has eq.or,
   // gone again on Undo.
@@ -1737,16 +1702,13 @@ never a Python frame loop.
     this.sayTex('\\text{Solved: }' + answer.letter + ' = ' + answer.answers.map(function (a) {
       return a.value.replace('-', '\u2212');
     }).join('\\text{ or }'));
-    if (window.CustomEvent) {
-      this.el.dispatchEvent(new CustomEvent('ak-solved', {bubbles: !this.child,
-        detail: {letter: answer.letter, value: answer.value}}));
-    }
+    Core.emitSolved(this.el, {letter: answer.letter, value: answer.value}, !this.child);
   };
 
   // --- Finding boards ---------------------------------------------------------
 
   function wake() {
-    if (!window.katex || !window.AlgebraEngine) { return; }
+    if (!window.katex || !window.AlgebraEngine || !window.BoardCore) { return; }
     var all = document.querySelectorAll('[data-ak-board]');
     var keepers = window.ekKeepers = window.ekKeepers || {};
     for (var i = 0; i < all.length; i++) {
@@ -1755,7 +1717,8 @@ never a Python frame loop.
       try {
         var text = all[i].getAttribute('data-ak-board');
         var board = new Board(all[i], JSON.parse(text));
-        all[i].akBoard = board;   // a host page (touchmaths) reaches the board here
+        all[i].akBoard = board;   // legacy handle
+        all[i].tmBoard = board;   // shared kit handle (touchmaths)
         // Keyed by place and question, so a new question never takes an
         // old board's working.
         keepers['ak-board ' + i + ' ' + text] = board;

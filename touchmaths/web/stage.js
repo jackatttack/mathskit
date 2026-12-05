@@ -311,22 +311,38 @@
     });
   }
 
-  // The tray becomes an algebrakit board (board.js finds it by itself):
-  // the step's own board when it has one (a question with two), else the
-  // question's.
+  // ---- Board kit registry (TouchBoard) ----------------------------------------
+  // Kits register a mount(tray, shape) function by kind ('algebra', 'number',
+  // 'probability'). Every mounted board carries class tm-board, attaches its
+  // instance to el.tmBoard, and fires tm-solved when finished.
+  var boardKits = {};
+
+  function registerBoard(kind, mountFn) { boardKits[kind] = mountFn; }
+
+  registerBoard('algebra', function (tray, shape) {
+    var board = document.createElement('div');
+    board.className = 'ak-board tm-board';
+    board.setAttribute('data-ak-board', JSON.stringify(shape));
+    tray.appendChild(board);
+    return board;
+  });
+
+  window.TouchBoard = {register: registerBoard};
+
+  // Mount the question's (or step's) board in the tray via its kit adapter.
   function handoff(parts, q, words, shape) {
     caption(parts, words);
-    var board = document.createElement('div');
-    board.className = 'ak-board';
-    board.setAttribute('data-ak-board', JSON.stringify(shape || q.board));
+    var data = shape || q.board;
+    var kind = (data && data.kind) || 'algebra';
+    var mount = boardKits[kind] || boardKits.algebra;
     parts.tray.innerHTML = '';
-    parts.tray.appendChild(board);
+    mount(parts.tray, data);
   }
 
-  // The live algebrakit Board in the tray, once board.js has woken it.
+  // The live board instance in the tray, once its kit has woken it.
   function boardOf(parts) {
-    var el = parts.tray.querySelector('.ak-board');
-    return el && el.akBoard ? el.akBoard : null;
+    var el = parts.tray.querySelector('.tm-board, .ak-board');
+    return el ? (el.tmBoard || el.akBoard || null) : null;
   }
 
   // ---- A question in play ------------------------------------------------------
@@ -574,9 +590,9 @@
   function owned(el, stage) {
     while (el && el !== stage) {
       if (el.hasAttribute && el.hasAttribute('data-tm-tap')) { return true; }   // tapPicture's
-      if (el.classList && (el.classList.contains('ak-board') || el.classList.contains('tm-chips')
-                           || el.classList.contains('tm-focus-toggle') || el.classList.contains('tm-controls')
-                           || el.classList.contains('tm-option'))) { return true; }
+      if (el.classList && (el.classList.contains('tm-board') || el.classList.contains('ak-board')
+                           || el.classList.contains('tm-chips') || el.classList.contains('tm-focus-toggle')
+                           || el.classList.contains('tm-controls') || el.classList.contains('tm-option'))) { return true; }
       el = el.parentNode;
     }
     return false;
@@ -721,21 +737,23 @@
     arrive(parts, q, step.caption, step.board, from ? lift(parts.stage, from) : null, quick, done);
   }};
 
-  // Wait for the board to be solved (algebrakit's board fires ak-solved on
-  // its element), then go on: a question with a second board carries the
-  // answer on. Starts by itself after the step before it. Quick (restoring
-  // after a rebuild) goes straight on: the next board replaces this one.
+  // Wait for the board to be solved (any kit fires tm-solved on its board
+  // element), then go on: a question with a second board carries the answer
+  // on. Starts by itself after the step before it. Quick (restoring after a
+  // rebuild) goes straight on: the next board replaces this one.
   kinds.solve = {auto: true, play: function (parts, q, step, quick, done) {
     if (step.caption) { caption(parts, step.caption); }
-    var el = parts.tray.querySelector('.ak-board');
+    var el = parts.tray.querySelector('.tm-board, .ak-board');
     if (quick || !el) { done(); return; }
     var finished = false;
     function heard() {
       if (finished) { return; }
       finished = true;
+      el.removeEventListener('tm-solved', heard);
       el.removeEventListener('ak-solved', heard);
       done();
     }
+    el.addEventListener('tm-solved', heard);
     el.addEventListener('ak-solved', heard);
   }};
 

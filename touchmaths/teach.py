@@ -276,8 +276,36 @@ def maths(tex):
     return '<span data-tex="%s"></span>' % html.escape(tex, quote=True)
 
 
-BY_TOPIC = {'shapes': shapes, 'perimeter': perimeter, 'angles': angles, 'facts': facts, 'parallel': parallel,
-            'polygons': polygons, 'pythagoras': pythagoras, 'trig': trig, 'cosine': cosine,
+def quad_area(question):
+    """Ask which equation gives the area before revealing and dropping it."""
+    area_val = question['area']
+    a, b = question['side_a'], question['side_b']
+    s_a = 'x' if a == 0 else ('x + %d' % a if a > 0 else 'x - %d' % -a)
+    s_b = 'x' if b == 0 else ('x + %d' % b if b > 0 else 'x - %d' % -b)
+    eq_tex = question['equation_tex']
+    if question['shape'] == 'triangle':
+        prod = '%s(%s) = %d' % (s_a, s_b, area_val)
+        doubled = '2%s(%s) = %d' % (s_a, s_b, area_val)
+        options = [
+            ('area', maths(eq_tex), None),
+            ('no_half', maths(prod), 'A triangle is half of a rectangle — divide base × height by 2.'),
+            ('double', maths(doubled), 'Halve base × height for a triangle, do not double it.'),
+        ]
+        reveal = 'Area of a triangle = ½ × base × height: %s.' % maths(eq_tex)
+    else:
+        sum_tex = '%s + %s = %d' % (s_a, s_b, area_val)
+        perim_tex = '2(%s) + 2(%s) = %d' % (s_a, s_b, area_val)
+        options = [
+            ('area', maths(eq_tex), None),
+            ('sum', maths(sum_tex), 'Adding two sides does not give the area — multiply length × width.'),
+            ('perim', maths(perim_tex), 'That is the perimeter (distance around), not the area.'),
+        ]
+        reveal = 'Area of a rectangle = length × width: %s.' % maths(eq_tex)
+    return [('drop', ask('Which equation gives the area?', options, 'area', reveal, show='equation'))]
+
+
+BY_TOPIC = {'shapes': shapes, 'quad_area': quad_area, 'perimeter': perimeter, 'angles': angles, 'facts': facts,
+            'parallel': parallel, 'polygons': polygons, 'pythagoras': pythagoras, 'trig': trig, 'cosine': cosine,
             'area': area, 'sequence': sequences, 'formula': formulas}
 
 

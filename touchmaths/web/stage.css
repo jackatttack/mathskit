@@ -68,7 +68,10 @@
 .tm-summary { text-align: center; font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
 .tm-options { display: none; padding: 6px 0 2px; border-top: 1px solid var(--rule); }
 .tm-options.tm-open { display: block; }
-/* The lab's Choose tab: a block per set, its levels as toggles */
+/* The lab's Choose tab: sections (Algebra, Geometry, Number) and a block per set */
+.tm-section { margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1.5px solid var(--rule);
+              font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+              color: var(--muted); }
 .tm-set { margin: 10px 0 14px; }
 .tm-set-head { display: flex; justify-content: space-between; align-items: center;
                font-size: 18px; font-weight: 650; margin-bottom: 2px; }
@@ -175,8 +178,8 @@
 .tm-tray .tm-ratios { font-size: calc(28px * var(--tm-board)); }
 /* A board arriving: laid out but hidden while the question's piece flies
    onto it, then faded in under it (stage.js arrive). */
-.tm-tray .ak-board { transition: opacity 260ms; }
-.tm-tray.tm-arriving .ak-board { opacity: 0; }
+.tm-tray .tm-board, .tm-tray .ak-board { transition: opacity 260ms; }
+.tm-tray.tm-arriving .tm-board, .tm-tray.tm-arriving .ak-board { opacity: 0; }
 /* Sequences: the terms over their positions, the hops between terms
    (web/sequence.js) */
 .tm-seq { position: relative; display: inline-block; padding-top: 40px; margin: 6px 0 4px; }

@@ -1,4 +1,5 @@
 /* algebrakit engine: the expression tree and the moves on it. No DOM.
+   Role: clean · Part of: algebrakit/engine · Pure
 
 A board holds an equation (two sides) or an expression (one side, with a
 goal: expand or factorise). Each side is a list of items:
@@ -439,7 +440,9 @@ show for a moment before the result settles (3 x x + 3 x 4).
 
   // Where an item is: its side, the list it sits in (a side, a bracket's
   // terms, or a product's factors), its index there, the bracket it is in
-  // and the product it is in (null at the top level).
+  // and the product it is in (null at the top level). Terms inside
+  // group.under are intentionally skipped: a bottom bracket moves as one
+  // piece via its group's id.
   function find(eq, id) {
     var sides = ['left', 'right'];
     function at(side, list, index, group, product) {
@@ -634,11 +637,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return done(out, label, word, effects);
   }
 
-  // Divide everything in an item by c = cn/cd (multiply by cd/cn).
-  function scale(item, cn, cd) {
-    var f = ratio(item);
-    setRatio(item, normal(f.n * cd, f.d * cn));
-  }
+
 
   // Does an item hold the letter anywhere (a term, a bracket's factor or
   // inside it, either bracket of a pair)?
@@ -1728,6 +1727,102 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return fail('Split works on brackets multiplied together = 0.');
   }
 
+  // Simplify sqrt(n) for n >= 0 into {k, r} where sqrt(n) = k * sqrt(r).
+  function simplifySurd(n) {
+    if (n <= 0) { return {k: 0, r: 0}; }
+    var k = 1, r = n;
+    for (var d = 2; d * d <= r; d++) {
+      while (r % (d * d) === 0) { k *= d; r /= d * d; }
+    }
+    return {k: k, r: r};
+  }
+
+  function reduceFrac(n, d) {
+    var f = normal(n, d);
+    if (f.n === 0) { return {n: 0, d: 1}; }
+    var g = gcd(f.n, f.d);
+    return {n: f.n / g, d: f.d / g};
+  }
+
+  function fracTex(n, d) {
+    var f = reduceFrac(n, d);
+    if (f.d === 1) { return String(f.n); }
+    var sign = f.n < 0 ? '-' : '';
+    return sign + '\\frac{' + Math.abs(f.n) + '}{' + f.d + '}';
+  }
+
+  function fracText(n, d) {
+    var f = reduceFrac(n, d);
+    return f.d === 1 ? String(f.n) : f.n + '/' + f.d;
+  }
+
+  function surdTermTex(k, r) {
+    return (k === 1 ? '' : String(k)) + '\\sqrt{' + r + '}';
+  }
+
+  function surdRootTex(num, k, r, den, sign) {
+    if (den < 0) { num = -num; den = -den; sign = -sign; }
+    var g = gcd(gcd(Math.abs(num), Math.abs(k)), Math.abs(den));
+    num /= g; k /= g; den /= g;
+    var sOp = sign >= 0 ? ' + ' : ' - ';
+    var top;
+    if (num === 0) {
+      top = (sign < 0 ? '-' : '') + surdTermTex(k, r);
+    } else {
+      top = num + sOp + surdTermTex(k, r);
+    }
+    return den === 1 ? top : '\\frac{' + top + '}{' + den + '}';
+  }
+
+  function dec2(val) {
+    var s = Number(val).toFixed(2);
+    return s === '-0.00' ? '0.00' : s;
+  }
+
+  // Quadratic formula breakdown for ax^2 + bx + c = 0.
+  // Returns intermediate arithmetic values, simplified surd, exact & 2 d.p. roots.
+  function quadraticFormula(a, b, c) {
+    var negB = -b;
+    var b2 = b * b;
+    var fourAC = 4 * a * c;
+    var disc = b2 - fourAC;
+    var den = 2 * a;
+    var out = {
+      a: a, b: b, c: c,
+      negB: negB, b2: b2, fourAC: fourAC, disc: disc, den: den,
+      noReal: disc < 0, repeated: disc === 0, rational: false,
+      surd: null, roots: []
+    };
+    if (disc < 0) { return out; }
+    var s = simplifySurd(disc);
+    out.surd = s;
+    if (disc === 0) {
+      out.rational = true;
+      var f0 = reduceFrac(negB, den);
+      out.roots = [{
+        sign: '+', tex: fracTex(f0.n, f0.d), value: fracText(f0.n, f0.d),
+        dec: dec2(f0.n / f0.d), exact: true
+      }];
+      return out;
+    }
+    if (s.r === 1) {
+      out.rational = true;
+      var f1 = reduceFrac(negB + s.k, den);
+      var f2 = reduceFrac(negB - s.k, den);
+      out.roots = [
+        {sign: '+', tex: fracTex(f1.n, f1.d), value: fracText(f1.n, f1.d), dec: dec2(f1.n / f1.d), exact: true},
+        {sign: '-', tex: fracTex(f2.n, f2.d), value: fracText(f2.n, f2.d), dec: dec2(f2.n / f2.d), exact: true}
+      ];
+      return out;
+    }
+    var rt = Math.sqrt(disc);
+    out.roots = [
+      {sign: '+', tex: surdRootTex(negB, s.k, s.r, den, 1), value: dec2((negB + rt) / den), dec: dec2((negB + rt) / den), exact: false},
+      {sign: '-', tex: surdRootTex(negB, s.k, s.r, den, -1), value: dec2((negB - rt) / den), dec: dec2((negB - rt) / den), exact: false}
+    ];
+    return out;
+  }
+
   // The answers of a split board, once every part is solved: x = -2 or x = -3.
   function solvedOr(parts) {
     var answers = parts.map(solved);
@@ -1871,15 +1966,9 @@ show for a moment before the result settles (3 x x + 3 x 4).
   // TeX for an answer, letter = what it equals, with the touch tags taken
   // off (letter tags stay, so a board colouring letters colours it too).
   function answerTex(eq, letter, items) {
-    tagging = !!eq.tagLetters;
-    naming = eq.names || null;
-    try {
-      var body = items.length ? sideTex(items, 'right', {working: {}, subject: null}) : '0';
-      return (letterTex(letter) + ' = ' + body).replace(/\\htmlData\{(?!v=)[^}]*\}/g, '');
-    } finally {
-      tagging = false;
-      naming = null;
-    }
+    var ctx = {working: {}, subject: null, tagging: !!eq.tagLetters, naming: eq.names || null};
+    var body = items.length ? sideTex(items, 'right', ctx) : '0';
+    return (letterTex(letter, ctx) + ' = ' + body).replace(/\\htmlData\{(?!v=)[^}]*\}/g, '');
   }
 
   // For an expression: the words for its goal once reached, else null.
@@ -1922,45 +2011,42 @@ show for a moment before the result settles (3 x x + 3 x 4).
     return d === 1 ? String(size) : '\\frac{' + size + '}{' + d + '}';
   }
 
-  // While tex() draws a board with tagLetters, every letter is wrapped in
-  // data-v so the board can colour letters one by one.
-  var tagging = false;
-
-  // ...and a named letter is drawn as its name (S as \\sin 30^{\\circ}).
-  var naming = null;
-
-  function letterTex(v) {
+  // A letter as TeX: drawn as its named form (S as \sin 30^\circ) when
+  // ctx.naming holds it, and wrapped in data-v when ctx.tagging is set so
+  // the board can colour letters one by one.
+  function letterTex(v, ctx) {
+    var naming = ctx && ctx.naming;
     var shown = naming && naming[v] ? '{' + naming[v].tex + '}' : v;
-    return tagging ? '\\htmlData{v=' + v + '}{' + shown + '}' : shown;
+    return ctx && ctx.tagging ? '\\htmlData{v=' + v + '}{' + shown + '}' : shown;
   }
 
   // Letters (a map of positive powers) as TeX: ab, x^{2}y.
-  function powersTex(l) {
+  function powersTex(l, ctx) {
     return letterNames(l).map(function (v) {
-      return l[v] === 1 ? letterTex(v) : letterTex(v) + '^{' + l[v] + '}';
+      return l[v] === 1 ? letterTex(v, ctx) : letterTex(v, ctx) + '^{' + l[v] + '}';
     }).join('');
   }
 
   // The letters of a monomial on top (positive powers).
-  function lettersTex(m) { return powersTex(topLetters(m)); }
+  function lettersTex(m, ctx) { return powersTex(topLetters(m), ctx); }
 
   // The top and bottom of a monomial without its sign: 2x/3 is
   // {top: '2x', bottom: '3'}; v/a is {top: 'v', bottom: 'a'}; bottom is ''
   // when nothing is underneath.
-  function partsTex(m) {
+  function partsTex(m, ctx) {
     var size = Math.abs(m.n);
-    var upper = lettersTex(m);
+    var upper = lettersTex(m, ctx);
     return {top: (size === 1 && upper ? '' : String(size)) + upper,
-            bottom: (m.d > 1 ? String(m.d) : '') + powersTex(bottomLetters(m))};
+            bottom: (m.d > 1 ? String(m.d) : '') + powersTex(bottomLetters(m), ctx)};
   }
 
   // A monomial without its sign, untagged.
-  function monoTex(m) {
+  function monoTex(m, ctx) {
     if (hasBottom(m)) {
-      var parts = partsTex(m);
+      var parts = partsTex(m, ctx);
       return '\\frac{' + parts.top + '}{' + parts.bottom + '}';
     }
-    var letters = lettersTex(m);
+    var letters = lettersTex(m, ctx);
     var size = Math.abs(m.n);
     if (!letters) { return numberTex(size, m.d); }
     return (size === m.d ? '' : numberTex(size, m.d)) + letters;
@@ -1991,7 +2077,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       var body = typeof shown === 'string' ? sign + shown : signTex(shown.negative, index) + shown.tex;
       return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + body + '}';
     }
-    if (held(t)) { return heldTex(t, sign, index); }
+    if (held(t)) { return heldTex(t, sign, index, ctx); }
     if (!hasLetters(t)) {
       // A fraction's bottom is a piece too (data-u): 540/10, drag the 10 across.
       var shownNumber = t.d === 1 ? String(Math.abs(t.n))
@@ -2008,13 +2094,13 @@ show for a moment before the result settles (3 x x + 3 x 4).
       letterNames(topLetters(t)).forEach(function (v) {
         if (v === subject) { only[v] = t.l[v]; } else { (v < subject ? before : after)[v] = t.l[v]; }
       });
-      first = size + powersTex(before);
-      stay = powersTex(only);
-      rest = powersTex(after);
+      first = size + powersTex(before, ctx);
+      stay = powersTex(only, ctx);
+      rest = powersTex(after, ctx);
     } else {
-      stay = lettersTex(t);
+      stay = lettersTex(t, ctx);
     }
-    var bottom = (t.d > 1 ? '\\htmlClass{ak-num}{' + t.d + '}' : '') + powersTex(bottomLetters(t));   // the number underneath in number colour
+    var bottom = (t.d > 1 ? '\\htmlClass{ak-num}{' + t.d + '}' : '') + powersTex(bottomLetters(t), ctx);   // the number underneath in number colour
     var inner;
     if (bottom) {
       var top = (first ? tag + first + '}' : '') + stay + (rest ? tag + rest + '}' : '');
@@ -2035,7 +2121,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
   // and each \u00d7 data-mx (the index of the number after it): a tap on a
   // \u00d7 multiplies its two neighbours, a number dragged onto another
   // multiplies them, a number dragged across = divides both sides by it.
-  function heldTex(t, sign, index) {
+  function heldTex(t, sign, index, ctx) {
     var parts = [];
     var size = Math.abs(t.n);
     var before = null;          // the index of the number written last
@@ -2051,19 +2137,19 @@ show for a moment before the result settles (3 x x + 3 x 4).
         body = numberTex(Math.abs(f.n), f.d);
         if (f.n < 0) { body = '(-' + body + ')'; }
         if ((f.p || 1) > 1) { body = (f.d > 1 ? '\\left(' + body + '\\right)' : body) + '^{' + f.p + '}'; }
-        if (tagging && f.v) { body = '\\htmlData{v=' + f.v + '}{' + body + '}'; }
+        if (ctx && ctx.tagging && f.v) { body = '\\htmlData{v=' + f.v + '}{' + body + '}'; }
         body = '\\htmlData{m=' + t.id + ', mi=' + i + '}{' + body + '}';
       }
       if (before !== null) { parts.push('\\htmlData{mx=' + t.id + ', ma=' + before + ', mi=' + i + '}{\\times}'); }
       parts.push(body);
       before = i;
     });
-    var letters = lettersTex(t);
+    var letters = lettersTex(t, ctx);
     // Letters follow their number (2 x 3w); with no number of their own in
     // front they are a factor too: 3 x x, (-1) x x.
     var joinLetters = size === 1 && t.d === 1 ? '\\times ' : '\\,';
     var top = parts.join('') + (letters ? joinLetters + letters : '');
-    var bottom = (t.d > 1 ? '\\htmlClass{ak-num}{' + t.d + '}' : '') + powersTex(bottomLetters(t));   // the number underneath in number colour
+    var bottom = (t.d > 1 ? '\\htmlClass{ak-num}{' + t.d + '}' : '') + powersTex(bottomLetters(t), ctx);   // the number underneath in number colour
     var inner = bottom ? '\\frac{' + top + '}{\\htmlData{u=' + t.id + '}{' + bottom + '}}' : top;
     return '\\htmlData{t=' + t.id + ', f=' + family(t) + '}{' + sign + inner + '}';
   }
@@ -2101,7 +2187,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
       // their own, so their touch data is left off.
       var inside = group.terms.map(function (t, j) { return termTex(t, j, ctx); }).join('');
       var plain = Math.abs(group.k.n) === group.k.d && isEmpty(group.k.l);
-      var over = plain ? inside : numbered(monoTex(absolute(group.k)), group.k) + '\\left(' + inside + '\\right)';
+      var over = plain ? inside : numbered(monoTex(absolute(group.k), ctx), group.k) + '\\left(' + inside + '\\right)';
       // The bracket underneath is one piece (the group's factor): its terms
       // keep their colours (f, v) but not their touch (t, s).
       var bottom = bracketTex({terms: group.under}, ctx).replace(/\\htmlData\{t=\d+, (f=[^}]*)\}/g, '\\htmlData{$1}')
@@ -2116,9 +2202,9 @@ show for a moment before the result settles (3 x x + 3 x 4).
       var terms = group.terms.map(function (t, j) { return termTex(t, j, ctx); }).join('');
       var front = {n: Math.abs(group.k.n), d: 1, l: topLetters(group.k)};
       var top = front.n === 1 && isEmpty(front.l) ? terms
-                : '\\htmlData{kf=' + group.id + '}{' + numbered(monoTex(front), front) + '}' +
+                : '\\htmlData{kf=' + group.id + '}{' + numbered(monoTex(front, ctx), front) + '}' +
                   '\\left(' + terms + '\\right)';
-      var under = partsTex(group.k).bottom;
+      var under = partsTex(group.k, ctx).bottom;
       if (isEmpty(bottomLetters(group.k))) { under = '\\htmlClass{ak-num}{' + under + '}'; }
       return '\\htmlData{t=' + group.id + ', f=g}{' + signTex(group.k.n < 0, index) +
              '\\frac{' + top + '}{\\htmlData{k=' + group.id + '}{' + under + '}}}';
@@ -2128,13 +2214,13 @@ show for a moment before the result settles (3 x x + 3 x 4).
       // root over the terms, which stay pieces of their own.
       var inner = group.terms.map(function (t, j) { return termTex(t, j, ctx); }).join('');
       var plainRoot = Math.abs(group.k.n) === group.k.d && isEmpty(group.k.l);
-      var front = plainRoot ? '' : numbered(monoTex(absolute(group.k)), group.k);
+      var front = plainRoot ? '' : numbered(monoTex(absolute(group.k), ctx), group.k);
       return '\\htmlData{t=' + group.id + ', f=g}{' + factorTex(group.id, group.k.n < 0, index, front, false) +
              '\\htmlData{b=' + group.id + '}{\\sqrt{' + inner + '}}}';
     }
     // -(x + 2), not -1(x + 2): a factor of 1 or -1 is only its sign.
     var unit = Math.abs(group.k.n) === group.k.d && isEmpty(group.k.l);
-    var body = unit ? '' : monoTex(absolute(group.k));
+    var body = unit ? '' : monoTex(absolute(group.k), ctx);
     return '\\htmlData{t=' + group.id + ', f=g}{' + factorTex(group.id, group.k.n < 0, index, body, isEmpty(group.k.l)) +
            bracketTex(group, ctx, true) + '}';
   }
@@ -2160,17 +2246,11 @@ show for a moment before the result settles (3 x x + 3 x 4).
   }
 
   function tex(eq, working) {
-    var ctx = {working: working || {}, subject: eq.subject};
-    tagging = !!eq.tagLetters;
-    naming = eq.names || null;
-    try {
-      if (eq.expression) { return sideTex(eq.left, 'left', ctx); }
-      return sideTex(eq.left, 'left', ctx) + '\\htmlData{eq=1}{\\;=\\;}' +
-             sideTex(eq.right, 'right', ctx);
-    } finally {
-      tagging = false;
-      naming = null;
-    }
+    var ctx = {working: working || {}, subject: eq.subject,
+               tagging: !!eq.tagLetters, naming: eq.names || null};
+    if (eq.expression) { return sideTex(eq.left, 'left', ctx); }
+    return sideTex(eq.left, 'left', ctx) + '\\htmlData{eq=1}{\\;=\\;}' +
+           sideTex(eq.right, 'right', ctx);
   }
 
   // Plain TeX for the written trail: no touch data.
@@ -2214,6 +2294,7 @@ show for a moment before the result settles (3 x x + 3 x 4).
     factorise: factorise, simplify: simplify, swap: swap, reorder: reorder, substitute: substitute, root: rootBoth, name: nameLetter, multiply: multiply,
     held: held, valueMove: valueMove, power: powerOut, minus: minus, firstPower: firstPower, square: squareBoth,
     quadraticZero: quadraticZero, factorPairs: factorPairs, pair: tryPair, zero: zeroEach, solvedOr: solvedOr,
+    quadraticFormula: quadraticFormula,
     available: available, play: play, solved: solved, finished: finished, insideMoves: insideMoves,
     tex: tex, plainTex: plainTex, bodyText: bodyText, cancelSteps: cancelSteps
   };

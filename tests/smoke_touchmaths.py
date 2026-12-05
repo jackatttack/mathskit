@@ -19,7 +19,7 @@ import sys
 from touchmaths import page, sets
 
 ROUNDS = 50
-NO_ASKS = ('equations', 'subject', 'quadratics')   # sets with no teaching question (2026-12-04: tapping the next move annoyed)
+NO_ASKS = ('equations', 'subject', 'quadratics', 'number')   # sets with no teaching question
 
 
 def main():

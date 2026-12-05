@@ -15,6 +15,7 @@ import sys
 # projects/touchmaths/touchmaths/kits.py -> projects/algebrakit
 SIBLING_ALGEBRAKIT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), 'algebrakit')
+SIBLING_NUMBERKIT = os.path.join(os.path.dirname(SIBLING_ALGEBRAKIT), 'numberkit')
 SIBLING_WASMKIT = os.path.join(os.path.dirname(SIBLING_ALGEBRAKIT), 'wasmkit')
 # Where the iPad Kit puts it on the iPad (touchmaths itself lives in Mathskit there).
 HOME_WASMKIT = os.path.expanduser('~/Documents/projects/wasmkit')
@@ -38,6 +39,22 @@ def algebrakit():
         raise MissingKit('touchmaths needs algebrakit: it does not import and is not at %s (%s)'
                          % (SIBLING_ALGEBRAKIT, error))
     return equations, page
+
+
+def numberkit():
+    """numberkit's page module, or None if not installed beside touchmaths."""
+    try:
+        from numberkit import page
+        return page
+    except ImportError:
+        pass
+    if os.path.isdir(SIBLING_NUMBERKIT) and SIBLING_NUMBERKIT not in sys.path:
+        sys.path.append(SIBLING_NUMBERKIT)
+    try:
+        from numberkit import page
+        return page
+    except ImportError:
+        return None
 
 
 def typst():

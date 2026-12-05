@@ -13,8 +13,9 @@ Adding a set: write its generator (a pure module that makes questions in
 the contracts.py shape, script included) and add an entry to SETS. No
 JavaScript, unless it needs a step kind the stage does not have yet.
 """
-from . import (angles, contracts, facts, formulas, shapes, nonright, parallel, perimeter, phases, polygons, pythagoras,
-               quadratics, sequences, solving, subject, teach, trig, two_triangles, variety)
+from . import (angles, contracts, facts, formulas, number_bench, quad_area, shapes, nonright, parallel, perimeter,
+               phases, polygons, pythagoras, quadratics, sequences, solving, subject, teach, trig, two_triangles,
+               variety)
 
 
 def perimeter_level(shape, setup):
@@ -57,6 +58,10 @@ def sequence_level(kind):
     return lambda rng: sequences.question(rng, kind)
 
 
+def number_level(kind):
+    return lambda rng: number_bench.question(rng, kind)
+
+
 def shape_level(*kinds):
     return lambda rng: shapes.question(rng, rng.choice(kinds))
 
@@ -71,6 +76,10 @@ def subject_level(kind):
 
 def quadratic_level(kind):
     return lambda rng: quadratics.question(rng, kind)
+
+
+def quad_area_level(kind):
+    return lambda rng: quad_area.question(rng, kind)
 
 
 def formula_level(keys, setup):
@@ -264,14 +273,44 @@ SETS = {
             (4, 'The nth term, then which term a number is', sequence_level('which')),
         ],
     },
+    'quad_area': {
+        'title': 'Area and quadratics',
+        'levels': [
+            (1, 'Rectangle: x by x + a', quad_area_level('rect_simple')),
+            (2, 'Rectangle: (x + a) by (x + b)', quad_area_level('rect_pair')),
+            (3, 'Rectangle: with minus signs', quad_area_level('rect_minus')),
+            (4, 'Triangle: ½bh = area', quad_area_level('triangle')),
+        ],
+    },
+    'number': {
+        'title': 'Number workbench',
+        'levels': [
+            (1, 'Free workbench: fractions, multiply, add, spawn', number_level('free')),
+            (2, 'Fractions: match bottoms and add', number_level('fractions')),
+            (3, 'Percentages in pieces (100% ↔ amount)', number_level('percentages')),
+            (4, 'Ratios & sharing in parts', number_level('ratios')),
+        ],
+    },
 }
-ORDER = ('equations', 'subject', 'quadratics', 'perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'formulas',
-         'shapes', 'sequences')
+SECTIONS = (
+    ('Algebra', ('equations', 'subject', 'quadratics', 'formulas', 'sequences')),
+    ('Geometry', ('perimeter', 'angles', 'facts', 'parallel', 'polygons', 'pythagoras', 'trig', 'shapes', 'quad_area')),
+    ('Number', ('number',)),
+)
+ORDER = tuple(set_id for _, ids in SECTIONS for set_id in ids)
 
 
 def choices():
     return [(set_id, SETS[set_id]['title'], [(level, label) for level, label, _ in SETS[set_id]['levels']])
             for set_id in ORDER]
+
+
+def sectioned_choices():
+    """[(section_title, [(set_id, title, [(level, label)])])] for Choose."""
+    return [(section, [(set_id, SETS[set_id]['title'],
+                        [(level, label) for level, label, _ in SETS[set_id]['levels']])
+                       for set_id in ids])
+            for section, ids in SECTIONS]
 
 
 def make(set_id, level, rng):

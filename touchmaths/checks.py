@@ -209,7 +209,7 @@ def unknown_letter(question, values):
 def caption(question):
     """The check step's caption, or None when there is no number to put back."""
     answer = question.get('answer')
-    if answer is None or question['board'].get('subject'):
+    if answer is None or question['board'].get('kind', 'algebra') != 'algebra' or question['board'].get('subject'):
         return None
     values = known_values(question)
     letter = unknown_letter(question, values)

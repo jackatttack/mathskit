@@ -29,12 +29,13 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALGEBRAKIT = os.path.join(os.path.dirname(HERE), 'algebrakit')
-for folder in (HERE, ALGEBRAKIT):
-    if folder not in sys.path:
+NUMBERKIT = os.path.join(os.path.dirname(HERE), 'numberkit')
+for folder in (HERE, ALGEBRAKIT, NUMBERKIT):
+    if os.path.isdir(folder) and folder not in sys.path:
         sys.path.insert(0, folder)
 # While touchmaths is young: always load the latest edit of it and its kits.
 for name in list(sys.modules):
-    if name.split('.')[0] in ('touchmaths', 'algebrakit'):
+    if name.split('.')[0] in ('touchmaths', 'algebrakit', 'numberkit'):
         del sys.modules[name]
 
 import editorkit as ek  # noqa: E402
@@ -230,21 +231,23 @@ class Lab:
                   '<div class="tm-choose-tools"><span class="tm-summary"><span data-tm-count>%d</span> chosen</span>'
                   '<span class="ak-tool tm-pick-clear" data-tm-pick-all="*" data-tm-value="off">Clear all</span>'
                   '</div>' % len(self.chosen)]
-        for set_id, title, levels in sets.choices():
-            pills = ''.join('<span class="ak-pill tm-pick%s" data-tm-pick="%s:%d" data-tm-group="%s">'
-                            '%d \u00b7 %s</span>' % (' tm-on' if (set_id, level) in self.chosen else '',
-                                                     set_id, level, set_id, level, html.escape(label))
-                            for level, label in levels)
-            on = sum(1 for level, _ in levels if (set_id, level) in self.chosen)
-            blocks.append('<div class="tm-set%s"><div class="tm-set-head">'
-                          '<span class="tm-fold" data-tm-fold="%s">%s'
-                          '<span class="tm-set-count" data-tm-set-count="%s">%s</span></span>'
-                          '<span class="tm-set-tools">'
-                          '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="on">All</span>'
-                          '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="off">None</span>'
-                          '</span></div><div class="ak-tools tm-set-levels">%s</div></div>' % (
-                              ' tm-folded' if set_id in self.folded else '', set_id, html.escape(title), set_id,
-                              '%d on' % on if on else '', set_id, set_id, pills))
+        for section, group in sets.sectioned_choices():
+            blocks.append('<div class="tm-section">%s</div>' % html.escape(section))
+            for set_id, title, levels in group:
+                pills = ''.join('<span class="ak-pill tm-pick%s" data-tm-pick="%s:%d" data-tm-group="%s">'
+                                '%d \u00b7 %s</span>' % (' tm-on' if (set_id, level) in self.chosen else '',
+                                                         set_id, level, set_id, level, html.escape(label))
+                                for level, label in levels)
+                on = sum(1 for level, _ in levels if (set_id, level) in self.chosen)
+                blocks.append('<div class="tm-set%s"><div class="tm-set-head">'
+                              '<span class="tm-fold" data-tm-fold="%s">%s'
+                              '<span class="tm-set-count" data-tm-set-count="%s">%s</span></span>'
+                              '<span class="tm-set-tools">'
+                              '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="on">All</span>'
+                              '<span class="ak-tool tm-pick" data-tm-pick-all="%s" data-tm-value="off">None</span>'
+                              '</span></div><div class="ak-tools tm-set-levels">%s</div></div>' % (
+                                  ' tm-folded' if set_id in self.folded else '', set_id, html.escape(title), set_id,
+                                  '%d on' % on if on else '', set_id, set_id, pills))
         page.prose(*blocks)
         self.choose.show(page)
 

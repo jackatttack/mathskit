@@ -38,9 +38,15 @@ def page_extras():
     global _cached
     if _cached is None:
         _, board_page = kits.algebrakit()
-        css = '\n'.join([board_look(board_page)] +
-                        [board_page.read_text(WEB, name) for name in STYLES])
-        js = '\n;\n'.join(board_page.safe_script(board_page.read_text(WEB, name)) for name in SCRIPTS)
+        css_parts = [board_look(board_page)] + [board_page.read_text(WEB, name) for name in STYLES]
+        js_parts = [board_page.safe_script(board_page.read_text(WEB, name)) for name in SCRIPTS]
+        num_page = kits.numberkit()
+        if num_page is not None:
+            num_css, num_js = num_page.board_assets()
+            css_parts.append(num_css)
+            js_parts.append(num_js)
+        css = '\n'.join(css_parts)
+        js = '\n;\n'.join(js_parts)
         _cached = '%s\n%s\n</style><script>%s</script><style>' % (board_page.page_extras(), css, js)
     return _cached
 
@@ -65,7 +71,9 @@ def board_shape(question):
 
 
 def shape_of(spec):
-    """One board spec -> an algebrakit shape (None when it cannot be read)."""
+    """One board spec -> a live board shape (None when it cannot be read)."""
+    if spec.get('kind') == 'number':
+        return dict(spec)
     if spec.get('kind') != 'algebra':
         raise ValueError('No board of kind %r yet' % spec.get('kind'))
     equations, _ = kits.algebrakit()
